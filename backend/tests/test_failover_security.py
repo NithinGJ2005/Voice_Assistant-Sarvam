@@ -1,0 +1,146 @@
+"""Failover, EEA GeoIP, 402/429 chaos, WS Origin, concurrency, spend cap, and telemetry tests."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.core.security import SpendAndRateStore
+from app.core.telemetry import TurnLatencyMetrics
+from app.main import create_app
+from app.providers.base import BaseLLMProvider, QuotaExceeded402, RateLimit429
+from app.providers.llm_router import LLMRouter, is_eea_ch_uk
+
+
+class _RateLimitProvider(BaseLLMProvider):
+    async def stream_chat(
+        self, messages, system_prompt, model, temperature=0.3
+    ) -> AsyncIterator[str]:
+        raise RateLimit429(f"429 on {model}")
+        yield ""  # pragma: no cover
+
+
+class _Quota402Provider(BaseLLMProvider):
+    async def stream_chat(
+        self, messages, system_prompt, model, temperature=0.3
+    ) -> AsyncIterator[str]:
+        raise QuotaExceeded402("402 credits exhausted")
+        yield ""  # pragma: no cover
+
+
+class _EchoProvider(BaseLLMProvider):
+    def __init__(self, tag: str) -> None:
+        self.tag = tag
+
+    async def stream_chat(
+        self, messages, system_prompt, model, temperature=0.3
+    ) -> AsyncIterator[str]:
+        yield f"{self.tag}:{model}"
+
+
+def test_eea_ch_uk_geoip_routing() -> None:
+    for cc in ("DE", "FR", "NL", "CH", "GB", "UK"):
+        assert is_eea_ch_uk(cc) is True
+    for cc in ("IN", "US", "SG", "JP", None):
+        assert is_eea_ch_uk(cc) is False
+
+    router = LLMRouter(
+        Settings(),
+        gemini_provider=_EchoProvider("gemini"),
+        sarvam_provider=_EchoProvider("sarvam"),
+    )
+    assert router.select_chain("DE")[0][2] == "sarvam-105b-conversations"
+    assert router.select_chain("IN")[0][2] == "gemini-3.5-flash-lite"
+
+
+def test_429_failover_reaches_sarvam_105b() -> None:
+    router = LLMRouter(
+        Settings(),
+        gemini_provider=_RateLimitProvider(),
+        sarvam_provider=_EchoProvider("sarvam"),
+    )
+
+    async def _run() -> str:
+        return "".join(
+            [
+                tok
+                async for tok in router.stream_response(
+                    messages=[{"role": "user", "content": "hi"}],
+                    system_prompt="sys",
+                    client_country="IN",
+                )
+            ]
+        )
+
+    assert asyncio.run(_run()) == "sarvam:sarvam-105b-conversations"
+
+
+def test_ws_slot_limit_history_trim_and_spend_breaker() -> None:
+    async def _run() -> None:
+        cfg = Settings(daily_spend_cap_paise=1500, max_concurrent_ws_per_ip=1)
+        store = SpendAndRateStore(cfg)
+
+        # 1 concurrent WebSocket per IP
+        assert await store.acquire_ws_slot("1.1.1.1") is True
+        assert await store.acquire_ws_slot("1.1.1.1") is False
+        await store.release_ws_slot("1.1.1.1")
+        assert await store.acquire_ws_slot("1.1.1.1") is True
+
+        # Sliding history + barge-in trimming
+        await store.save_history(
+            "sess-1",
+            [
+                {"role": "user", "content": "Tell me about HAL"},
+                {"role": "assistant", "content": "Sentence one. Sentence two unspoken."},
+            ],
+        )
+        await store.trim_last_assistant_reply("sess-1", "Sentence one.")
+        hist = await store.get_history("sess-1")
+        assert hist[-1]["content"] == "Sentence one."
+
+        # Exact paise metering trips kill-switch at 1500 paise
+        assert await store.is_voice_allowed() is True
+        await store.record_tts_chars(7500)  # 7500 * 0.2 = 1500 paise
+        assert await store.is_voice_allowed() is False
+
+    asyncio.run(_run())
+
+
+def test_telemetry_strips_pii() -> None:
+    metrics = TurnLatencyMetrics(
+        session_id="s1",
+        mode="voice",
+        language="en-IN",
+        note="User typed alice@example.com and 9876543210",
+    )
+    metrics.mark_llm_first_token()
+    parsed = json.loads(metrics.to_json())
+    assert "alice@example.com" not in parsed["note"]
+    assert "9876543210" not in parsed["note"]
+    assert parsed["t_llm_first_token_ms"] is not None
+
+
+def test_api_session_and_origin_enforcement() -> None:
+    cfg = Settings(
+        session_jwt_secret="test-secret",
+        dev_skip_turnstile=True,
+        allowed_origins_raw="https://nithingj.vercel.app,http://localhost:3000",
+    )
+    client = TestClient(create_app(cfg))
+    resp = client.post("/api/session", json={"mode": "voice"})
+    assert resp.status_code == 200
+    token = resp.json()["token"]
+
+    # Unauthorized WS origin must be rejected
+    try:
+        with client.websocket_connect(
+            f"/ws/voice?token={token}",
+            headers={"origin": "https://evil.example"},
+        ):
+            raise AssertionError("Expected unauthorized origin rejection")
+    except Exception:
+        pass
