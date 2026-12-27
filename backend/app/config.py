@@ -1,0 +1,97 @@
+"""Application configuration with environment-backed settings."""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Settings(BaseModel):
+    """Runtime configuration loaded from environment variables."""
+
+    # Provider API keys (server-side only)
+    sarvam_api_key: str = Field(default_factory=lambda: os.getenv("SARVAM_API_KEY", ""))
+    sarvam_pronunciation_dict_id: str = Field(
+        default_factory=lambda: os.getenv("SARVAM_PRONUNCIATION_DICT_ID", "")
+    )
+    gemini_api_key: str = Field(default_factory=lambda: os.getenv("GEMINI_API_KEY", ""))
+
+    # Upstash Redis REST
+    upstash_redis_rest_url: str = Field(
+        default_factory=lambda: os.getenv("UPSTASH_REDIS_REST_URL", "")
+    )
+    upstash_redis_rest_token: str = Field(
+        default_factory=lambda: os.getenv("UPSTASH_REDIS_REST_TOKEN", "")
+    )
+
+    # Security & Origin Lock
+    allowed_origins_raw: str = Field(
+        default_factory=lambda: os.getenv(
+            "ALLOWED_ORIGINS", "https://nithingj.vercel.app,http://localhost:3000"
+        )
+    )
+    session_jwt_secret: str = Field(
+        default_factory=lambda: os.getenv("SESSION_JWT_SECRET", "dev-insecure-secret-change-me")
+    )
+    turnstile_secret_key: str = Field(
+        default_factory=lambda: os.getenv("TURNSTILE_SECRET_KEY", "")
+    )
+
+    # Architecture C-1 Model & Routing Flags
+    primary_llm: Literal["gemini", "sarvam"] = Field(
+        default_factory=lambda: os.getenv("PRIMARY_LLM", "gemini")  # type: ignore[arg-type]
+    )
+    gemini_primary_model: str = Field(
+        default_factory=lambda: os.getenv("GEMINI_PRIMARY_MODEL", "gemini-3.5-flash-lite")
+    )
+    gemini_backup_model: str = Field(
+        default_factory=lambda: os.getenv("GEMINI_BACKUP_MODEL", "gemini-3.1-flash-lite")
+    )
+    sarvam_llm_model: str = Field(
+        default_factory=lambda: os.getenv("SARVAM_LLM_MODEL", "sarvam-105b-conversations")
+    )
+    sarvam_stt_model: str = Field(
+        default_factory=lambda: os.getenv("SARVAM_STT_MODEL", "saaras:v4")
+    )
+    sarvam_tts_model: str = Field(
+        default_factory=lambda: os.getenv("SARVAM_TTS_MODEL", "bulbul:v4-flash")
+    )
+    sarvam_tts_speaker_en: str = Field(
+        default_factory=lambda: os.getenv("SARVAM_TTS_SPEAKER_EN", "shubh")
+    )
+    sarvam_tts_speaker_kn: str = Field(
+        default_factory=lambda: os.getenv("SARVAM_TTS_SPEAKER_KN", "kavya")
+    )
+
+    # Spend Protection & Kill-Switch (paise: 100 paise = 1 INR)
+    daily_spend_cap_paise: int = Field(
+        default_factory=lambda: int(os.getenv("DAILY_SPEND_CAP_PAISE", "2500"))
+    )
+    voice_enabled: bool = Field(
+        default_factory=lambda: os.getenv("VOICE_ENABLED", "true").lower() == "true"
+    )
+    environment: str = Field(
+        default_factory=lambda: os.getenv("ENVIRONMENT", "development")
+    )
+
+    # Rate Limits & Session Ceilings
+    max_voice_sessions_per_day: int = 3
+    max_text_turns_per_hour: int = 20
+    max_session_voice_seconds: int = 300
+    max_session_turns: int = 15
+    max_audio_turn_seconds: int = 25
+    max_assistant_voice_chars: int = 400
+    session_ttl_seconds: int = 600  # 10-minute short-lived JWT
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        return [o.strip() for o in self.allowed_origins_raw.split(",") if o.strip()]
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached Settings instance."""
+    return Settings()
