@@ -1,0 +1,104 @@
+{
+  "schema_version": "1.0",
+  "last_verified": "2026-12-25",
+  "profile": {
+    "full_name": "Nithin G J",
+    "pronunciation_kn": "ನಿತಿನ್ ಜಿ ಜೆ",
+    "headline": "Final-year B.E. AI & ML Student | Co-Founder, DeepFish AI LLP",
+    "location": "Karnataka, India",
+    "portfolio_url": "https://nithingj.vercel.app/",
+    "github_url": "https://github.com/NithinGJ2005",
+    "linkedin_url": "https://linkedin.com/in/nithingj2005",
+    "public_contact_email": "[VERIFY_BEFORE_LAUNCH]"
+  },
+  "education": {
+    "degree": "B.E. in Artificial Intelligence and Machine Learning (Final Year)",
+    "institution": "[VERIFY_BEFORE_LAUNCH]",
+    "graduation_year": "[VERIFY_BEFORE_LAUNCH]",
+    "coursework": [
+      "Machine Learning",
+      "Deep Learning",
+      "NLP",
+      "Computer Vision",
+      "Systems"
+    ]
+  },
+  "internships": [
+    {
+      "id": "hal",
+      "organization": "Hindustan Aeronautics Limited (HAL)",
+      "role": "[VERIFY_BEFORE_LAUNCH]",
+      "period": "[VERIFY_BEFORE_LAUNCH]",
+      "public_summary": "Built an offline, air-gapped enterprise AI assistant designed to run locally without external cloud dependencies.",
+      "tech_stack": [
+        "[VERIFY_BEFORE_LAUNCH: e.g., Local LLM, RAG, Python, FastAPI]"
+      ],
+      "confidentiality_rule": "STRICT_NDA: Never disclose internal HAL architecture diagrams, proprietary datasets, defense/aircraft specifications, employee names, or internal metrics. Politely explain that HAL specifics are confidential under NDA and pivot to general offline-AI engineering principles."
+    },
+    {
+      "id": "sustune",
+      "organization": "Sustune Tech",
+      "role": "[VERIFY_BEFORE_LAUNCH]",
+      "period": "[VERIFY_BEFORE_LAUNCH]",
+      "public_summary": "[VERIFY_BEFORE_LAUNCH: 2-3 factual sentences]",
+      "tech_stack": [
+        "[VERIFY_BEFORE_LAUNCH]"
+      ]
+    },
+    {
+      "id": "vitality",
+      "organization": "Vitality Digital Tech",
+      "role": "[VERIFY_BEFORE_LAUNCH]",
+      "period": "[VERIFY_BEFORE_LAUNCH]",
+      "public_summary": "[VERIFY_BEFORE_LAUNCH: 2-3 factual sentences]",
+      "tech_stack": [
+        "[VERIFY_BEFORE_LAUNCH]"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "aerogrid_ai",
+      "name": "AeroGrid AI",
+      "repo": "https://github.com/NithinGJ2005/AeroGrid_AI",
+      "problem_solved": "[VERIFY_BEFORE_LAUNCH]",
+      "architecture": "[VERIFY_BEFORE_LAUNCH]",
+      "measurable_impact": "[VERIFY_BEFORE_LAUNCH]"
+    },
+    {
+      "id": "reviewsentinel",
+      "name": "ReviewSentinel",
+      "problem_solved": "[VERIFY_BEFORE_LAUNCH]",
+      "architecture": "[VERIFY_BEFORE_LAUNCH]"
+    },
+    {
+      "id": "ai_data_analyst",
+      "name": "AI-Powered Data Analyst",
+      "problem_solved": "[VERIFY_BEFORE_LAUNCH]",
+      "architecture": "[VERIFY_BEFORE_LAUNCH]"
+    },
+    {
+      "id": "classifai",
+      "name": "ClassifAI",
+      "problem_solved": "[VERIFY_BEFORE_LAUNCH]",
+      "architecture": "[VERIFY_BEFORE_LAUNCH]"
+    },
+    {
+      "id": "deepfish",
+      "name": "DeepFish AI LLP",
+      "status": "DPIIT-recognized Startup India LLP, incorporated Dec 24, 2025, Shimoga, Karnataka",
+      "role": "Co-Founder",
+      "public_summary": "[VERIFY_BEFORE_LAUNCH: public product pitch only; exclude private financials/clients]"
+    }
+  ],
+  "boundaries": {
+    "unknown_fact_policy": "State clearly that this specific detail is not listed in Nithin's portfolio and invite the visitor to reach out via LinkedIn or email.",
+    "never_fabricate": [
+      "CGPA/grades",
+      "salary expectations",
+      "private client names",
+      "unpublished HAL internals",
+      "unlisted certifications"
+    ]
+  }
+}
