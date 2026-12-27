@@ -10,6 +10,33 @@ export const RMS_SPEECH_THRESHOLD = 0.015;
 export const PRE_ROLL_MS = 750;
 export const END_OF_TURN_SILENCE_MS = 1200;
 export const BARGE_IN_HOLD_MS = 220;
+export const THINKING_CANCEL_CUTOFF_MS = 280;
+
+export class PreRollRingBuffer {
+  private readonly maxFrames: number;
+  private frames: Int16Array[] = [];
+
+  constructor(maxMs: number = PRE_ROLL_MS, frameMs: number = 100) {
+    this.maxFrames = Math.max(1, Math.ceil(maxMs / frameMs));
+  }
+
+  push(frame: Int16Array): void {
+    this.frames.push(frame);
+    if (this.frames.length > this.maxFrames) {
+      this.frames.shift();
+    }
+  }
+
+  drain(): Int16Array[] {
+    const out = this.frames;
+    this.frames = [];
+    return out;
+  }
+
+  clear(): void {
+    this.frames = [];
+  }
+}
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));

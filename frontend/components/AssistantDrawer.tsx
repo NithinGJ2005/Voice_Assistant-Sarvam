@@ -33,7 +33,13 @@ export function AssistantDrawer() {
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [ecoVoiceMode, setEcoVoiceMode] = useState(false);
+  const [followUps, setFollowUps] = useState<string[]>([
+    "Tell me about HAL (NDA-safe)",
+    "Walk me through AeroGrid AI",
+    "What is DeepFish AI LLP?",
+  ]);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const reconnectAttemptRef = useRef(0);
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioQueueRef = useRef<GaplessAudioQueue | null>(null);
@@ -140,6 +146,9 @@ export function AssistantDrawer() {
               return updated;
             });
           }
+          if (Array.isArray(parsed.follow_ups)) {
+            setFollowUps(parsed.follow_ups);
+          }
         } catch {
           // Ignore malformed SSE line
         }
@@ -197,19 +206,41 @@ export function AssistantDrawer() {
           return;
         }
         const msg = JSON.parse(event.data);
-        if (msg.type === "mode" && msg.mode === "browser_voice_fallback") {
+        if (
+          (msg.type === "mode_change" || msg.type === "mode") &&
+          msg.mode === "browser_voice_fallback"
+        ) {
           setEcoVoiceMode(true);
           if (!isWebSpeechSupported()) setMode("text");
+        } else if (msg.type === "transcript.partial") {
+          setPartialTranscript(msg.text);
         } else if (msg.type === "transcript.final") {
           setPartialTranscript("");
           setMessages((prev) => [...prev, { role: "user", content: msg.text }]);
         } else if (msg.type === "assistant.final") {
           setMessages((prev) => [...prev, { role: "assistant", content: msg.text }]);
+          if (Array.isArray(msg.follow_ups)) {
+            setFollowUps(msg.follow_ups);
+          }
+        }
+      };
+      ws.onclose = () => {
+        if (isOpen && mode === "voice" && reconnectAttemptRef.current < 3) {
+          const delayMs = 1000 * Math.pow(2, reconnectAttemptRef.current); // 1s -> 2s -> 4s
+          reconnectAttemptRef.current += 1;
+          setTimeout(() => {
+            if (wsRef.current?.readyState !== WebSocket.OPEN) {
+              setSessionToken(null);
+            }
+          }, delayMs);
         }
       };
       wsRef.current = ws;
       await new Promise<void>((resolve) => {
-        ws.onopen = () => resolve();
+        ws.onopen = () => {
+          reconnectAttemptRef.current = 0;
+          resolve();
+        };
       });
     }
 
@@ -318,6 +349,46 @@ export function AssistantDrawer() {
                 {partialTranscript}
               </div>
             )}
+          </div>
+
+          <div className="border-t bg-slate-50 px-3 py-2">
+            <div className="mb-1.5 flex flex-wrap gap-1.5">
+              {followUps.slice(0, 3).map((chip) => (
+                <button
+                  key={chip}
+                  onClick={() => void sendTextMessage(chip)}
+                  className="rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-3 text-[11px] font-medium text-slate-600">
+              <a
+                href="https://nithingj.vercel.app/"
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-slate-900"
+              >
+                Portfolio / Resume
+              </a>
+              <a
+                href="https://github.com/NithinGJ2005"
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-slate-900"
+              >
+                GitHub
+              </a>
+              <a
+                href="https://linkedin.com/in/nithingj2005"
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-slate-900"
+              >
+                LinkedIn
+              </a>
+            </div>
           </div>
 
           <div className="border-t p-3">
