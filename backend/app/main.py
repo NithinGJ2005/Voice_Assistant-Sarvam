@@ -1,0 +1,258 @@
+"""FastAPI application entrypoint: /health, /api/session, /api/chat SSE, and /ws/voice."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from contextlib import asynccontextmanager
+from typing import Any, Literal
+
+from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from app.config import Settings, get_settings
+from app.core.orchestrator import ConversationOrchestrator
+from app.core.security import (
+    SpendAndRateStore,
+    create_session_token,
+    verify_origin,
+    verify_session_token,
+    verify_turnstile,
+)
+from app.kb.loader import load_glossary, load_kb
+from app.providers.llm_router import LLMRouter, QuotaExhaustedError
+from app.providers.stt_sarvam import SarvamSTTClient
+from app.providers.tts_sarvam import SarvamTTSClient
+
+
+class SessionRequest(BaseModel):
+    turnstile_token: str | None = None
+    mode: Literal["voice", "text"] = "voice"
+
+
+class SessionResponse(BaseModel):
+    session_id: str
+    token: str
+    voice_allowed: bool
+    expires_in: int
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=500)
+    language: Literal["en-IN", "kn-IN"] = "en-IN"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Create and configure the FastAPI application."""
+    cfg = settings or get_settings()
+    store = SpendAndRateStore(cfg)
+    llm_router = LLMRouter(cfg)
+    stt_client = SarvamSTTClient(cfg)
+    tts_client = SarvamTTSClient(cfg)
+    orchestrator = ConversationOrchestrator(cfg, store, llm_router, tts_client)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        # Warm RAM-cached KB and glossary at boot (0 ms retrieval)
+        load_kb()
+        load_glossary()
+        yield
+
+    app = FastAPI(
+        title="Nithin GJ Bilingual Portfolio Assistant",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+
+    app.state.settings = cfg
+    app.state.store = store
+    app.state.orchestrator = orchestrator
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.allowed_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "x-vercel-ip-country"],
+    )
+
+    @app.get("/health")
+    async def health() -> dict[str, Any]:
+        """Silent cold-start wake-up endpoint."""
+        return {
+            "status": "ok",
+            "voice_allowed": await store.is_voice_allowed(),
+            "primary_llm": cfg.primary_llm,
+        }
+
+    @app.post("/api/session", response_model=SessionResponse)
+    async def create_session(request: Request, body: SessionRequest) -> SessionResponse:
+        client_ip = request.client.host if request.client else "unknown"
+        ok = await verify_turnstile(body.turnstile_token, client_ip, cfg.turnstile_secret_key)
+        if not ok:
+            raise HTTPException(status_code=403, detail="Turnstile verification failed")
+
+        voice_allowed = await store.is_voice_allowed()
+        if body.mode == "voice" and voice_allowed:
+            if not await store.check_and_record_voice_session(client_ip):
+                raise HTTPException(status_code=429, detail="Daily voice session limit reached")
+
+        token, sid = create_session_token(
+            secret=cfg.session_jwt_secret,
+            ip=client_ip,
+            ttl_seconds=cfg.session_ttl_seconds,
+        )
+        return SessionResponse(
+            session_id=sid,
+            token=token,
+            voice_allowed=voice_allowed,
+            expires_in=cfg.session_ttl_seconds,
+        )
+
+    @app.post("/api/chat")
+    async def chat_sse(
+        request: Request,
+        body: ChatRequest,
+        authorization: str | None = Header(default=None),
+        x_vercel_ip_country: str | None = Header(default=None),
+    ) -> StreamingResponse:
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(status_code=401, detail="Missing session token")
+        token = authorization.split(" ", 1)[1].strip()
+        payload = verify_session_token(token, cfg.session_jwt_secret)
+        if not payload:
+            raise HTTPException(status_code=401, detail="Invalid or expired session token")
+
+        client_ip = request.client.host if request.client else "unknown"
+        if not await store.check_and_record_text_turn(client_ip):
+            raise HTTPException(status_code=429, detail="Hourly text turn limit reached")
+
+        session_id = str(payload["sub"])
+
+        async def event_stream():
+            try:
+                async for delta in orchestrator.stream_text_turn(
+                    session_id=session_id,
+                    user_text=body.message,
+                    language=body.language,
+                    client_country=x_vercel_ip_country,
+                ):
+                    yield f"data: {json.dumps({'delta': delta})}\n\n"
+                yield "data: [DONE]\n\n"
+            except Exception as exc:
+                yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+
+        return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+    @app.websocket("/ws/voice")
+    async def voice_ws(
+        websocket: WebSocket,
+        token: str = Query(...),
+    ) -> None:
+        origin = websocket.headers.get("origin")
+        if not verify_origin(origin, cfg.allowed_origins):
+            await websocket.close(code=1008)
+            return
+
+        payload = verify_session_token(token, cfg.session_jwt_secret)
+        if not payload:
+            await websocket.close(code=1008)
+            return
+
+        await websocket.accept()
+        session_id = str(payload["sub"])
+        client_country = websocket.headers.get("x-vercel-ip-country")
+        started_at = time.monotonic()
+        pcm_buffer = bytearray()
+        active_language: Literal["en-IN", "kn-IN"] = "en-IN"
+
+        async def send_json(data: dict[str, Any]) -> None:
+            await websocket.send_text(json.dumps(data))
+
+        async def send_bytes(data: bytes) -> None:
+            await websocket.send_bytes(data)
+
+        if not await store.is_voice_allowed():
+            await send_json({"type": "mode", "mode": "browser_voice_fallback"})
+
+        try:
+            while True:
+                if time.monotonic() - started_at > cfg.max_session_voice_seconds:
+                    await send_json(
+                        {"type": "error", "code": "session_duration_limit", "message": "5-minute voice limit reached."}
+                    )
+                    await websocket.close(code=1000)
+                    break
+
+                message = await websocket.receive()
+                if "bytes" in message and message["bytes"] is not None:
+                    chunk = message["bytes"]
+                    max_turn_bytes = cfg.max_audio_turn_seconds * 32000
+                    if len(pcm_buffer) + len(chunk) <= max_turn_bytes:
+                        pcm_buffer.extend(chunk)
+                elif "text" in message and message["text"] is not None:
+                    ctrl = json.loads(message["text"])
+                    ctrl_type = ctrl.get("type")
+
+                    if ctrl_type == "barge_in":
+                        await orchestrator.cancel_active_turn(session_id)
+                        await send_json({"type": "barge_in.ack"})
+                    elif ctrl_type == "set_language":
+                        lang = ctrl.get("language", "en-IN")
+                        if lang in ("en-IN", "kn-IN"):
+                            active_language = lang
+                    elif ctrl_type == "end_of_turn":
+                        audio_bytes = bytes(pcm_buffer)
+                        pcm_buffer.clear()
+                        if not audio_bytes:
+                            continue
+
+                        await store.record_stt_bytes(len(audio_bytes))
+                        try:
+                            stt_event = await stt_client.transcribe_rest(
+                                audio_bytes,
+                                is_raw_pcm=True,
+                                language_code="auto",
+                                mode="codemix",
+                            )
+                        except QuotaExhaustedError:
+                            await store.trip_sarvam_circuit()
+                            await send_json({"type": "mode", "mode": "browser_voice_fallback"})
+                            continue
+
+                        if not stt_event.text:
+                            continue
+
+                        detected_lang: Literal["en-IN", "kn-IN"] = (
+                            "kn-IN" if stt_event.language_code.startswith("kn") else active_language
+                        )
+                        await send_json(
+                            {
+                                "type": "transcript.final",
+                                "text": stt_event.text,
+                                "language_code": detected_lang,
+                            }
+                        )
+
+                        await orchestrator.cancel_active_turn(session_id)
+                        state = orchestrator.get_or_create_session(session_id)
+                        state.active_task = asyncio.create_task(
+                            orchestrator.run_voice_turn(
+                                session_id=session_id,
+                                user_text=stt_event.text,
+                                language=detected_lang,
+                                send_json=send_json,
+                                send_bytes=send_bytes,
+                                client_country=client_country,
+                            )
+                        )
+        except WebSocketDisconnect:
+            await orchestrator.cancel_active_turn(session_id)
+
+    return app
+
+
+app = create_app()
