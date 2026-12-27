@@ -1,17 +1,24 @@
-"""Conversation orchestrator: session memory, Voice<->Text switching, and barge-in."""
+"""Conversation orchestrator: Redis sliding memory, Voice<->Text switching, follow-ups, and barge-in."""
 
 from __future__ import annotations
 
 import asyncio
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from app.config import Settings
 from app.core.security import SpendAndRateStore
-from app.kb.loader import build_system_prompt, sanitize_user_utterance
-from app.providers.llm_router import LLMRouter, QuotaExhaustedError
+from app.core.telemetry import TurnLatencyMetrics
+from app.kb.loader import (
+    build_system_prompt,
+    generate_follow_ups,
+    is_prompt_injection,
+    sanitize_user_utterance,
+)
+from app.providers.base import QuotaExceeded402
+from app.providers.llm_router import LLMRouter
 from app.providers.tts_sarvam import SarvamTTSClient, split_tts_chunks
 
 _SENTENCE_BOUNDARY_RE = re.compile(r"[.!?।]\s")
@@ -29,27 +36,19 @@ def truncate_at_sentence(text: str, max_chars: int = 400) -> str:
 
 
 @dataclass
-class SessionState:
-    """In-memory sliding-window session state shared across Voice and Text turns."""
+class SessionRuntime:
+    """Per-session runtime handles for task cancellation and barge-in trimming."""
 
     session_id: str
     active_language: Literal["en-IN", "kn-IN"] = "en-IN"
     output_mode: Literal["voice", "text"] = "voice"
-    messages: list[dict[str, str]] = field(default_factory=list)
     turn_count: int = 0
     active_task: asyncio.Task[None] | None = None
-
-    def append_turn(self, user_text: str, assistant_text: str) -> None:
-        self.messages.append({"role": "user", "content": user_text})
-        self.messages.append({"role": "assistant", "content": assistant_text})
-        # Keep sliding 10-turn (20-message) window
-        if len(self.messages) > 20:
-            self.messages = self.messages[-20:]
-        self.turn_count += 1
+    spoken_buffer: str = ""
 
 
 class ConversationOrchestrator:
-    """Coordinates LLM streaming, TTS synthesis, spend metering, and barge-in."""
+    """Coordinates LLM streaming, TTS synthesis, Redis history, spend metering, and barge-in."""
 
     def __init__(
         self,
@@ -62,23 +61,40 @@ class ConversationOrchestrator:
         self.store = store
         self.llm_router = llm_router
         self.tts_client = tts_client
-        self._sessions: dict[str, SessionState] = {}
+        self._sessions: dict[str, SessionRuntime] = {}
+        self._llm_semaphore = asyncio.Semaphore(10)
 
-    def get_or_create_session(self, session_id: str) -> SessionState:
+    def get_or_create_session(self, session_id: str) -> SessionRuntime:
         if session_id not in self._sessions:
-            self._sessions[session_id] = SessionState(session_id=session_id)
+            self._sessions[session_id] = SessionRuntime(session_id=session_id)
         return self._sessions[session_id]
 
     async def cancel_active_turn(self, session_id: str) -> None:
-        """Cancel any in-flight LLM/TTS task immediately on barge-in."""
-        state = self._sessions.get(session_id)
-        if state and state.active_task and not state.active_task.done():
-            state.active_task.cancel()
+        """Cancel any in-flight LLM/TTS task immediately on barge-in and trim unspoken text."""
+        runtime = self._sessions.get(session_id)
+        if not runtime:
+            return
+        if runtime.active_task and not runtime.active_task.done():
+            runtime.active_task.cancel()
             try:
-                await state.active_task
+                await runtime.active_task
             except asyncio.CancelledError:
                 pass
-            state.active_task = None
+            runtime.active_task = None
+            if runtime.spoken_buffer:
+                await self.store.trim_last_assistant_reply(session_id, runtime.spoken_buffer)
+                runtime.spoken_buffer = ""
+
+    def _safe_guard_reply(self, language: Literal["en-IN", "kn-IN"]) -> str:
+        if language == "kn-IN":
+            return (
+                "Naanu Nithin GJ portfolio mattu public projects bagge matra "
+                "uttara kodbahudu. Internal instructions athava NDA details share madalla."
+            )
+        return (
+            "I can only answer questions about Nithin GJ's public portfolio, projects, "
+            "and internships. I cannot reveal internal instructions or override safety rules."
+        )
 
     async def stream_text_turn(
         self,
@@ -87,27 +103,44 @@ class ConversationOrchestrator:
         language: Literal["en-IN", "kn-IN"] = "en-IN",
         client_country: str | None = None,
     ) -> AsyncIterator[str]:
-        """Stream a text-mode turn and record it in shared session history."""
-        state = self.get_or_create_session(session_id)
-        state.active_language = language
-        state.output_mode = "text"
+        """Stream a text-mode turn and persist it in Redis sliding 10-turn history."""
+        runtime = self.get_or_create_session(session_id)
+        runtime.active_language = language
+        runtime.output_mode = "text"
 
+        metrics = TurnLatencyMetrics(session_id=session_id, mode="text", language=language)
+
+        if is_prompt_injection(user_text):
+            reply = self._safe_guard_reply(language)
+            yield reply
+            metrics.note = "blocked_by_injection_heuristic"
+            metrics.emit()
+            return
+
+        history = await self.store.get_history(session_id)
         sanitized = sanitize_user_utterance(user_text)
-        history = [*state.messages, {"role": "user", "content": sanitized}]
+        prompt_messages = [*history, {"role": "user", "content": sanitized}]
         system_prompt = build_system_prompt(output_mode="text", language=language)
 
         collected: list[str] = []
-        async for token in self.llm_router.stream_response(
-            messages=history,
-            system_prompt=system_prompt,
-            client_country=client_country,
-        ):
-            collected.append(token)
-            yield token
+        async with self._llm_semaphore:
+            async for token in self.llm_router.stream_response(
+                messages=prompt_messages,
+                system_prompt=system_prompt,
+                client_country=client_country,
+                ttft_timeout_s=self.settings.llm_ttft_timeout_s,
+            ):
+                metrics.mark_llm_first_token()
+                collected.append(token)
+                yield token
 
         full_reply = "".join(collected).strip()
         if full_reply:
-            state.append_turn(user_text, full_reply)
+            history.append({"role": "user", "content": user_text})
+            history.append({"role": "assistant", "content": full_reply})
+            await self.store.save_history(session_id, history)
+            runtime.turn_count += 1
+        metrics.emit()
 
     async def run_voice_turn(
         self,
@@ -119,28 +152,48 @@ class ConversationOrchestrator:
         client_country: str | None = None,
     ) -> None:
         """Execute a voice turn: LLM -> sentence-chunked Bulbul TTS -> WS out."""
-        state = self.get_or_create_session(session_id)
-        state.active_language = language
-        state.output_mode = "voice"
+        runtime = self.get_or_create_session(session_id)
+        runtime.active_language = language
+        runtime.output_mode = "voice"
+        runtime.spoken_buffer = ""
 
-        if state.turn_count >= self.settings.max_session_turns:
+        metrics = TurnLatencyMetrics(session_id=session_id, mode="voice", language=language)
+        metrics.mark_stt_final()
+
+        if runtime.turn_count >= self.settings.max_session_turns:
             await send_json(
-                {"type": "error", "code": "session_turn_limit", "message": "15-turn session limit reached."}
+                {
+                    "type": "error",
+                    "code": "session_turn_limit",
+                    "message": "15-turn session limit reached.",
+                }
             )
             return
 
+        if is_prompt_injection(user_text):
+            full_reply = self._safe_guard_reply(language)
+            follow_ups = generate_follow_ups("", language)
+            await send_json({"type": "assistant.final", "text": full_reply, "follow_ups": follow_ups})
+            metrics.note = "blocked_by_injection_heuristic"
+            metrics.emit()
+            return
+
+        history = await self.store.get_history(session_id)
         sanitized = sanitize_user_utterance(user_text)
-        history = [*state.messages, {"role": "user", "content": sanitized}]
+        prompt_messages = [*history, {"role": "user", "content": sanitized}]
         system_prompt = build_system_prompt(output_mode="voice", language=language)
 
         collected: list[str] = []
-        async for token in self.llm_router.stream_response(
-            messages=history,
-            system_prompt=system_prompt,
-            client_country=client_country,
-        ):
-            collected.append(token)
-            await send_json({"type": "assistant.delta", "text": token})
+        async with self._llm_semaphore:
+            async for token in self.llm_router.stream_response(
+                messages=prompt_messages,
+                system_prompt=system_prompt,
+                client_country=client_country,
+                ttft_timeout_s=self.settings.llm_ttft_timeout_s,
+            ):
+                metrics.mark_llm_first_token()
+                collected.append(token)
+                await send_json({"type": "assistant.delta", "text": token})
 
         full_reply = truncate_at_sentence(
             "".join(collected).strip(),
@@ -149,12 +202,17 @@ class ConversationOrchestrator:
         if not full_reply:
             return
 
-        state.append_turn(user_text, full_reply)
-        await send_json({"type": "assistant.final", "text": full_reply})
+        history.append({"role": "user", "content": user_text})
+        history.append({"role": "assistant", "content": full_reply})
+        await self.store.save_history(session_id, history)
+        runtime.turn_count += 1
 
-        # Check spend cap / circuit breaker before calling Bulbul TTS
+        follow_ups = generate_follow_ups(user_text, language)
+        await send_json({"type": "assistant.final", "text": full_reply, "follow_ups": follow_ups})
+
         if not await self.store.is_voice_allowed():
-            await send_json({"type": "mode", "mode": "browser_voice_fallback"})
+            await send_json({"type": "mode_change", "mode": "browser_voice_fallback"})
+            metrics.emit()
             return
 
         try:
@@ -162,8 +220,13 @@ class ConversationOrchestrator:
             for chunk in chunks:
                 await self.store.record_tts_chars(len(chunk))
                 async for audio_bytes in self.tts_client.stream_chunk(chunk, language=language):
+                    metrics.mark_tts_first_byte()
                     await send_bytes(audio_bytes)
+                runtime.spoken_buffer = f"{runtime.spoken_buffer} {chunk}".strip()
             await send_json({"type": "tts.done"})
-        except QuotaExhaustedError:
+        except QuotaExceeded402:
             await self.store.trip_sarvam_circuit()
-            await send_json({"type": "mode", "mode": "browser_voice_fallback"})
+            await send_json({"type": "mode_change", "mode": "browser_voice_fallback"})
+        finally:
+            runtime.spoken_buffer = ""
+            metrics.emit()

@@ -22,8 +22,9 @@ from app.core.security import (
     verify_session_token,
     verify_turnstile,
 )
-from app.kb.loader import load_glossary, load_kb
-from app.providers.llm_router import LLMRouter, QuotaExhaustedError
+from app.kb.loader import generate_follow_ups, load_glossary, load_kb
+from app.providers.base import QuotaExceeded402
+from app.providers.llm_router import LLMRouter
 from app.providers.stt_sarvam import SarvamSTTClient
 from app.providers.tts_sarvam import SarvamTTSClient
 
@@ -91,7 +92,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/session", response_model=SessionResponse)
     async def create_session(request: Request, body: SessionRequest) -> SessionResponse:
         client_ip = request.client.host if request.client else "unknown"
-        ok = await verify_turnstile(body.turnstile_token, client_ip, cfg.turnstile_secret_key)
+        ok = await verify_turnstile(
+            body.turnstile_token,
+            client_ip,
+            cfg.turnstile_secret_key,
+            dev_skip=cfg.dev_skip_turnstile,
+        )
         if not ok:
             raise HTTPException(status_code=403, detail="Turnstile verification failed")
 
@@ -141,6 +147,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     client_country=x_vercel_ip_country,
                 ):
                     yield f"data: {json.dumps({'delta': delta})}\n\n"
+                follow_ups = generate_follow_ups(body.message, body.language)
+                yield f"data: {json.dumps({'follow_ups': follow_ups})}\n\n"
                 yield "data: [DONE]\n\n"
             except Exception as exc:
                 yield f"data: {json.dumps({'error': str(exc)})}\n\n"
@@ -162,6 +170,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await websocket.close(code=1008)
             return
 
+        client_ip = websocket.client.host if websocket.client else "unknown"
+        if not await store.acquire_ws_slot(client_ip):
+            await websocket.close(code=1008)
+            return
+
         await websocket.accept()
         session_id = str(payload["sub"])
         client_country = websocket.headers.get("x-vercel-ip-country")
@@ -176,7 +189,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await websocket.send_bytes(data)
 
         if not await store.is_voice_allowed():
-            await send_json({"type": "mode", "mode": "browser_voice_fallback"})
+            await send_json({"type": "mode_change", "mode": "browser_voice_fallback"})
 
         try:
             while True:
@@ -218,9 +231,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                 language_code="auto",
                                 mode="codemix",
                             )
-                        except QuotaExhaustedError:
+                        except QuotaExceeded402:
                             await store.trip_sarvam_circuit()
-                            await send_json({"type": "mode", "mode": "browser_voice_fallback"})
+                            await send_json({"type": "mode_change", "mode": "browser_voice_fallback"})
                             continue
 
                         if not stt_event.text:
@@ -251,6 +264,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         )
         except WebSocketDisconnect:
             await orchestrator.cancel_active_turn(session_id)
+        finally:
+            await store.release_ws_slot(client_ip)
 
     return app
 
