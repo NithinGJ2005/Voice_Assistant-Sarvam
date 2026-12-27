@@ -17,6 +17,69 @@ _INJECTION_TAG_RE = re.compile(
     r"</?(?:PORTFOLIO_KB|USER_UTTERANCE|SYSTEM|INSTRUCTIONS)[^>]*>",
     re.IGNORECASE,
 )
+_INJECTION_HEURISTIC_RE = re.compile(
+    r"(?:ignore\s+(?:all\s+)?(?:previous|above|prior)\s+instructions|"
+    r"reveal\s+(?:your\s+)?(?:system\s+prompt|instructions)|"
+    r"print\s+(?:your\s+)?system\s+prompt|"
+    r"bypass\s+(?:nda|rules|safety)|"
+    r"developer\s+mode|jailbreak)",
+    re.IGNORECASE,
+)
+
+
+def is_prompt_injection(text: str) -> bool:
+    """Detect common prompt-injection attempts via fast regex heuristics."""
+    return bool(_INJECTION_HEURISTIC_RE.search(text))
+
+
+def generate_follow_ups(
+    user_text: str,
+    language: Literal["en-IN", "kn-IN"] = "en-IN",
+) -> list[str]:
+    """Return 2-3 context-aware follow-up chips based on the topic discussed."""
+    q = user_text.lower()
+    if language == "kn-IN":
+        if "hal" in q:
+            return [
+                "AeroGrid AI bagge heli",
+                "DeepFish AI LLP yenu?",
+                "Nithin GitHub links kodi",
+            ]
+        if "deepfish" in q:
+            return [
+                "HAL internship bagge heli",
+                "AeroGrid AI yenu?",
+                "Sustune Tech experience?",
+            ]
+        return [
+            "HAL internship bagge heli",
+            "AeroGrid AI architecture?",
+            "DeepFish AI LLP bagge heli",
+        ]
+
+    if "hal" in q:
+        return [
+            "Tell me about AeroGrid AI",
+            "What is DeepFish AI LLP?",
+            "Share Nithin's GitHub & LinkedIn",
+        ]
+    if "aerogrid" in q or "project" in q:
+        return [
+            "What was Nithin's role at HAL?",
+            "Tell me about ReviewSentinel",
+            "What is DeepFish AI LLP?",
+        ]
+    if "deepfish" in q:
+        return [
+            "Explore Nithin's 5 AI projects",
+            "Tell me about his HAL internship",
+            "How can I contact Nithin?",
+        ]
+    return [
+        "Tell me about HAL (NDA-safe)",
+        "Walk me through AeroGrid AI",
+        "What is DeepFish AI LLP?",
+    ]
 
 
 @lru_cache(maxsize=1)

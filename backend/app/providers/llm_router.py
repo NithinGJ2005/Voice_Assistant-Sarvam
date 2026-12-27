@@ -5,13 +5,21 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 
 from app.config import Settings
+from app.providers.base import (
+    BaseLLMProvider,
+    QuotaExceeded402,
+    RateLimit429,
+)
+
+# Re-export for backwards compatibility with existing imports
+RateLimitError = RateLimit429
+QuotaExhaustedError = QuotaExceeded402
 
 # EU/EEA + Switzerland + United Kingdom ISO 3166-1 alpha-2 codes
 EEA_CH_UK_COUNTRIES: frozenset[str] = frozenset(
@@ -26,14 +34,6 @@ EEA_CH_UK_COUNTRIES: frozenset[str] = frozenset(
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
-class RateLimitError(Exception):
-    """Raised when an upstream LLM returns HTTP 429 RESOURCE_EXHAUSTED."""
-
-
-class QuotaExhaustedError(Exception):
-    """Raised when an upstream provider returns HTTP 402 insufficient_quota_error."""
-
-
 def is_eea_ch_uk(country_code: str | None) -> bool:
     """Return True if the visitor's country requires commercial Paid Services routing."""
     if not country_code:
@@ -44,22 +44,6 @@ def is_eea_ch_uk(country_code: str | None) -> bool:
 def strip_think_blocks(text: str) -> str:
     """Defensively strip any <think>...</think> reasoning tokens."""
     return _THINK_BLOCK_RE.sub("", text)
-
-
-class BaseLLMProvider(ABC):
-    """Abstract streaming LLM interface."""
-
-    @abstractmethod
-    async def stream_chat(
-        self,
-        messages: list[dict[str, str]],
-        system_prompt: str,
-        model: str,
-        temperature: float = 0.3,
-    ) -> AsyncIterator[str]:
-        """Yield text chunks from the LLM."""
-        raise NotImplementedError
-        yield ""  # pragma: no cover
 
 
 class GeminiProvider(BaseLLMProvider):

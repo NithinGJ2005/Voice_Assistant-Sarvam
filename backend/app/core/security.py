@@ -88,9 +88,10 @@ async def verify_turnstile(
     token: str | None,
     remote_ip: str,
     secret_key: str,
+    dev_skip: bool = False,
 ) -> bool:
-    """Verify Cloudflare Turnstile token; bypass only when secret_key is unset."""
-    if not secret_key:
+    """Verify Cloudflare Turnstile token; bypass only when dev_skip is True or secret is unset."""
+    if dev_skip or not secret_key:
         return True
     if not token:
         return False
@@ -122,6 +123,7 @@ class SpendAndRateStore:
         self.settings = settings
         self._mem_counters: dict[str, int] = {}
         self._mem_flags: dict[str, str] = {}
+        self._mem_histories: dict[str, list[dict[str, str]]] = {}
 
     @property
     def _use_redis(self) -> bool:
@@ -201,3 +203,52 @@ class SpendAndRateStore:
     async def trip_sarvam_circuit(self, ttl_seconds: int = 3600) -> None:
         """Trip Sarvam 402 circuit breaker to route clients to Browser Web Speech."""
         await self.set_flag("circuit:sarvam_unavailable", "1", ttl_seconds)
+
+    async def acquire_ws_slot(self, ip: str) -> bool:
+        """Enforce max 1 concurrent WebSocket per IP."""
+        key = f"ws_active:{ip}"
+        count = await self.incr_with_ttl(key, 1, self.settings.max_session_voice_seconds + 60)
+        if count > self.settings.max_concurrent_ws_per_ip:
+            await self.incr_with_ttl(key, -1, self.settings.max_session_voice_seconds + 60)
+            return False
+        return True
+
+    async def release_ws_slot(self, ip: str) -> None:
+        """Release an active WebSocket slot for an IP."""
+        key = f"ws_active:{ip}"
+        current = await self.get_int(key)
+        if current > 0:
+            await self.incr_with_ttl(key, -1, self.settings.max_session_voice_seconds + 60)
+
+    async def get_history(self, session_id: str) -> list[dict[str, str]]:
+        """Load sliding 10-turn message history from Redis (or RAM fallback)."""
+        if not self._use_redis:
+            return list(self._mem_histories.get(session_id, []))
+        raw = await self._redis_cmd("GET", f"hist:{session_id}")
+        if not raw:
+            return []
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+
+    async def save_history(self, session_id: str, messages: list[dict[str, str]]) -> None:
+        """Persist sliding 10-turn (20-message) history with 30-min TTL."""
+        trimmed = messages[-20:]
+        if not self._use_redis:
+            self._mem_histories[session_id] = trimmed
+            return
+        await self._redis_cmd(
+            "SET",
+            f"hist:{session_id}",
+            json.dumps(trimmed, ensure_ascii=False),
+            "EX",
+            self.settings.history_ttl_seconds,
+        )
+
+    async def trim_last_assistant_reply(self, session_id: str, spoken_prefix: str) -> None:
+        """Trim unspoken assistant text from session history after barge-in."""
+        history = await self.get_history(session_id)
+        if history and history[-1].get("role") == "assistant":
+            history[-1]["content"] = spoken_prefix.strip()
+            await self.save_history(session_id, history)

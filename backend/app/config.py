@@ -39,6 +39,9 @@ class Settings(BaseModel):
     turnstile_secret_key: str = Field(
         default_factory=lambda: os.getenv("TURNSTILE_SECRET_KEY", "")
     )
+    dev_skip_turnstile: bool = Field(
+        default_factory=lambda: os.getenv("DEV_SKIP_TURNSTILE", "false").lower() == "true"
+    )
 
     # Architecture C-1 Model & Routing Flags
     primary_llm: Literal["gemini", "sarvam"] = Field(
@@ -66,9 +69,9 @@ class Settings(BaseModel):
         default_factory=lambda: os.getenv("SARVAM_TTS_SPEAKER_KN", "kavya")
     )
 
-    # Spend Protection & Kill-Switch (paise: 100 paise = 1 INR)
+    # Spend Protection & Kill-Switch (paise: 100 paise = 1 INR; default Rs 15/day)
     daily_spend_cap_paise: int = Field(
-        default_factory=lambda: int(os.getenv("DAILY_SPEND_CAP_PAISE", "2500"))
+        default_factory=lambda: int(os.getenv("DAILY_SPEND_CAP_PAISE", "1500"))
     )
     voice_enabled: bool = Field(
         default_factory=lambda: os.getenv("VOICE_ENABLED", "true").lower() == "true"
@@ -80,11 +83,17 @@ class Settings(BaseModel):
     # Rate Limits & Session Ceilings
     max_voice_sessions_per_day: int = 3
     max_text_turns_per_hour: int = 20
+    max_concurrent_ws_per_ip: int = 1
     max_session_voice_seconds: int = 300
     max_session_turns: int = 15
     max_audio_turn_seconds: int = 25
     max_assistant_voice_chars: int = 400
     session_ttl_seconds: int = 600  # 10-minute short-lived JWT
+    history_ttl_seconds: int = 1800  # 30-minute sliding session memory in Redis
+    # Strict upstream timeouts
+    llm_ttft_timeout_s: float = 8.0
+    tts_chunk_timeout_s: float = 6.0
+    stt_turn_timeout_s: float = 15.0
 
     @property
     def allowed_origins(self) -> list[str]:
