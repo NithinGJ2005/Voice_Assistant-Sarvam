@@ -1,69 +1,57 @@
 # Voice_Assistant-Sarvam
 
-Multilingual (English & Kannada / Kanglish) AI Voice-and-Text Portfolio Assistant for [nithingj.vercel.app](https://nithingj.vercel.app/), built on **Architecture C-1 (Hybrid Best-of-Breed)**.
+Multilingual (**English + Kannada + Kanglish**) AI Voice-and-Text Portfolio Assistant for [nithingj.vercel.app](https://nithingj.vercel.app/), built on **Architecture C-1 (Hybrid Best-of-Breed)**.
+
+- **Live Portfolio:** https://nithingj.vercel.app/
+- **Backend API (Render Free):** `<RENDER_SERVICE_URL>` *(set after importing `render.yaml`)*
+
+---
 
 ## Architecture C-1 Overview
 
-- **Speech-to-Text (STT):** Sarvam `saaras:v4` (`mode="codemix"`, `language_code="auto"`, portfolio `keyterms` biasing)
-- **LLM Reasoning & Routing:** Google Gemini `gemini-3.5-flash-lite` (primary) -> `gemini-3.1-flash-lite` (429 failover) -> Sarvam `sarvam-105b-conversations` (EEA/CH/UK GeoIP compliance & overflow)
-- **Text-to-Speech (TTS):** Sarvam `bulbul:v4-flash` HTTP streaming (sentence-chunked, 140-char first chunk, optional `dict_id` pronunciation dictionary)
-- **Knowledge Base:** RAM-cached structured JSON (`backend/app/kb/nithin_kb.json`) — 0 ms retrieval latency, no Vector DB overhead
-- **Zero-Card Hosting & State:** Vercel Hobby (frontend) + Render Free Web Service (FastAPI) + Upstash Redis Free (atomic IP rate limits, paise spend kill-switch)
+- **Speech-to-Text (STT):** Sarvam `saaras:v4` (`mode="codemix"`, `stream_type="fast"`, portfolio `keyterms` biasing, 30 s keepalive pings).
+- **Reasoning LLM Router:** `gemini-3.5-flash-lite` (primary) → `gemini-3.1-flash-lite` (HTTP 429 failover) → `sarvam-105b-conversations` (overflow & mandatory EEA/CH/UK compliance route).
+- **Text-to-Speech (TTS):** Sarvam `bulbul:v4-flash` (sentence-chunked HTTP stream & WebSocket, explicit per-language speakers, `en-IN`/`kn-IN`, optional `dict_id` pronunciation dictionary).
+- **Knowledge Base:** RAM-cached structured JSON (`backend/app/kb/nithin_kb.json`, ~2,200 tokens) — 0 ms retrieval latency, zero hallucinations from chunk splitting, and zero vector DB memory overhead.
+- **Zero-Card Hosting:** Vercel Hobby (frontend) + Render Free Web Service (FastAPI, `--workers 1`) + Upstash Redis Free (Mumbai region).
 
-## Repository Structure
+## Engineering Trade-Offs
 
-```text
-backend/
-  app/
-    main.py                 # FastAPI app (/health, /api/session, /api/chat SSE, /ws/voice)
-    config.py               # Environment-backed Settings
-    kb/
-      nithin_kb.json        # Canonical portfolio knowledge base
-      pronunciation_glossary.json
-      loader.py             # RAM-cached KB/glossary loader & prompt-injection guard
-    providers/
-      llm_router.py         # Gemini Flash-Lite + Sarvam 105B router (EEA GeoIP + 429 failover)
-      stt_sarvam.py         # Sarvam saaras:v4 REST & Realtime WebSocket client
-      tts_sarvam.py         # Sarvam bulbul:v4-flash streaming TTS & sentence splitter
-    core/
-      security.py           # Turnstile, HS256 session JWT, Origin lock, Upstash Redis caps
-      orchestrator.py       # Shared Voice<->Text session state & barge-in cancellation
-  tests/                    # Pytest unit & chaos suite
-  Dockerfile
-  requirements.txt
-  .env.example
-frontend/
-  components/
-    AssistantDrawer.tsx     # Floating EN / ಕನ್ನಡ Voice & Text drawer
-  lib/
-    audio/
-      pcmWorklet.ts         # 16 kHz Int16 PCM capture + RMS VAD + adaptive echo-floor
-      audioQueue.ts         # Gapless Web Audio MP3 queue + barge-in flush
-    voice/
-      webSpeechFallback.ts  # Zero-cost Browser Web Speech API fallback (HTTP 402 / spend cap)
+- **Why RAM-cached structured JSON over a Vector DB (ChromaDB / Pinecone)?**
+  Nithin's entire canonical biography fits in ~2,200 tokens (<0.25% of Gemini's context window and <7% of Sarvam 105B Conversations). Skipping embeddings eliminates +150–400 MB RAM overhead (avoiding OOM on Render 512 MB), removes +80–250 ms latency per turn, and prevents Kanglish retrieval misses.
+- **Why DIY Sarvam APIs over Managed Samvaad Voice Agents?**
+  DIY orchestration costs **₹6.98–₹7.30** per 5-min session (excl. GST) vs. **₹17.50** on managed Samvaad (~58% cheaper), while supporting seamless mid-session Voice↔Text switching sharing one `session_id`.
+
+## Cost & 4-Tier Degradation Strategy
+
+| Tier | Trigger | Action | Visitor Experience |
+|------|---------|--------|--------------------|
+| **Tier 1** | Normal | Saaras v4 → Gemini 3.5 Flash-Lite (Sarvam 105B for EEA/CH/UK) → Bulbul v4 Flash | Full low-latency bilingual voice & text |
+| **Tier 2** | Gemini 429 | Fail over to `gemini-3.1-flash-lite` → `sarvam-105b-conversations` | Imperceptible (~200 ms added latency) |
+| **Tier 3** | Sarvam 402 or daily paise cap | Trip Redis circuit breaker; emit `mode_change: browser_voice_fallback` | Chrome/Edge Web Speech API + "Eco Voice Mode" pill |
+| **Tier 4** | No Web Speech API + no credits | Lock session to bilingual Text Mode | Clean instant text chat at ₹0 cost |
+
+## Local Development
+
+```bash
+# 1. Configure env
+cp backend/.env.example backend/.env
+
+# 2. Run backend (also serves same-origin preview UI at http://localhost:8000/)
+cd backend
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+
+# 3. Run automated test suite (42+ cases)
+python -m pytest -v
+
+# 4. Optional live API smoke test (~₹0.20–₹0.50 total)
+python scripts/smoke_test_live.py
 ```
 
-## Local Setup
+## Production Deployment
 
-1. **Configure environment:**
-   ```bash
-   cp backend/.env.example backend/.env
-   # Populate SARVAM_API_KEY, GEMINI_API_KEY, and UPSTASH_REDIS_* (optional in dev)
-   ```
-2. **Run backend:**
-   ```bash
-   cd backend
-   pip install -r requirements.txt
-   uvicorn app.main:app --reload --port 8000
-   ```
-3. **Run tests:**
-   ```bash
-   cd backend
-   python -m pytest -v
-   ```
-
-## Security & Cost Controls
-
-- **Origin & Auth:** Strict `CORSMiddleware` + WebSocket `Origin` check (`1008` close on mismatch) + Cloudflare Turnstile -> 10-minute HS256 JWT.
-- **Rate Limits & Kill-Switch:** 3 voice sessions/day & 20 text turns/hour per IP, 300 s max voice duration, 15 turns/session, and an atomic daily paise spend cap that automatically degrades to Browser Web Speech API (`Eco Voice Mode`) or Text Mode.
-- **Privacy & NDA:** Zero audio persisted to disk/cloud; `STRICT_NDA` guardrails on HAL internship details; before launch, populate every `[VERIFY_BEFORE_LAUNCH]` field in `backend/app/kb/nithin_kb.json`.
+1. **Backend (Render Free):** Import [render.yaml](render.yaml) on Render and populate `SARVAM_API_KEY`, `GEMINI_API_KEY`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `SESSION_JWT_SECRET`, and `TURNSTILE_SECRET_KEY`.
+2. **Pronunciation Dictionary:** Run `python backend/scripts/register_pronunciation_dict.py` and copy the printed `dict_id` into `SARVAM_PRONUNCIATION_DICT_ID`.
+3. **Frontend (Vercel Hobby):** Follow [frontend/INTEGRATION.md](frontend/INTEGRATION.md) to drop `AssistantDrawer.tsx` and the GeoIP session route handler into `nithingj.vercel.app`.
+4. **Pre-launch checklist:** Replace every `[VERIFY_BEFORE_LAUNCH]` placeholder in `backend/app/kb/nithin_kb.json` and set Sarvam Workspace Data Retention to **No retention (0 days)**.
