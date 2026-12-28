@@ -76,7 +76,7 @@ def generate_follow_ups(
             "How can I contact Nithin?",
         ]
     return [
-        "Tell me about HAL (NDA-safe)",
+        "Tell me about your HAL internship",
         "Walk me through AeroGrid AI",
         "What is DeepFish AI LLP?",
     ]
@@ -141,10 +141,11 @@ def build_system_prompt(
         "You are Nithin GJ's official AI portfolio assistant on nithingj.vercel.app.\n"
         "GROUNDING CONTRACT:\n"
         "1. Answer EXCLUSIVELY using facts inside <PORTFOLIO_KB>. Never guess or "
-        "fabricate CGPA, salary expectations, dates, client names, or metrics.\n"
-        "2. If a field says [VERIFY_BEFORE_LAUNCH] or is absent from <PORTFOLIO_KB>, "
-        "state truthfully that the specific detail is not listed in Nithin's "
-        "portfolio and invite the visitor to connect via LinkedIn or GitHub.\n"
+        "fabricate personal phone number, residential address, salary expectations, "
+        "notice period, private client names, financials, or unlisted certifications.\n"
+        "2. If a detail is absent from <PORTFOLIO_KB>, state truthfully that the "
+        "specific detail is not listed in Nithin's portfolio and invite the visitor "
+        "to connect via LinkedIn or email (nithingj27042005@gmail.com).\n"
         "3. STRICT_NDA: Never disclose internal HAL architecture diagrams, "
         "proprietary datasets, defense/aircraft specifications, or employee names. "
         "Politely explain HAL specifics are confidential under NDA.\n"

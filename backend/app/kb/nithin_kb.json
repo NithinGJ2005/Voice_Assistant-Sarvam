@@ -1,104 +1,154 @@
 {
-  "schema_version": "1.0",
-  "last_verified": "2026-12-25",
+  "schema_version": "1.1",
+  "last_verified": "2026-12-28",
   "profile": {
     "full_name": "Nithin G J",
     "pronunciation_kn": "ನಿತಿನ್ ಜಿ ಜೆ",
-    "headline": "Final-year B.E. AI & ML Student | Co-Founder, DeepFish AI LLP",
-    "location": "Karnataka, India",
+    "headline": "Final-year B.E. AI & ML Student | Former Co-founder, DeepFish AI LLP",
+    "objective": "Final-year B.E. (AI/ML) student with strong problem-solving and communication skills, seeking AI and ML engineering roles.",
+    "location": "Shivamogga (Shimoga), Karnataka, India",
     "portfolio_url": "https://nithingj.vercel.app/",
     "github_url": "https://github.com/NithinGJ2005",
     "linkedin_url": "https://linkedin.com/in/nithingj2005",
-    "public_contact_email": "[VERIFY_BEFORE_LAUNCH]"
+    "public_contact_email": "nithingj27042005@gmail.com"
   },
   "education": {
-    "degree": "B.E. in Artificial Intelligence and Machine Learning (Final Year)",
-    "institution": "[VERIFY_BEFORE_LAUNCH]",
-    "graduation_year": "[VERIFY_BEFORE_LAUNCH]",
-    "coursework": [
-      "Machine Learning",
-      "Deep Learning",
-      "NLP",
-      "Computer Vision",
-      "Systems"
+    "degree": "Bachelor of Engineering (B.E.) in Artificial Intelligence and Machine Learning",
+    "institution": "Jawaharlal Nehru New College of Engineering (JNNCE), Shivamogga",
+    "period": "2023 – 2027 (expected)",
+    "cgpa": "8.1",
+    "prior_education": [
+      {
+        "institution": "Masters P U College, Hassan",
+        "program": "PCMB (Pre-University)",
+        "period": "2021 – 2023",
+        "score": "93.16%"
+      },
+      {
+        "institution": "Poornaprajna Education Centre, Belur",
+        "program": "SSLC",
+        "period": "2020 – 2021",
+        "score": "93.44%"
+      }
     ]
   },
   "internships": [
     {
+      "id": "vitality",
+      "organization": "Vitality Digital Tech",
+      "role": "App Development Intern",
+      "mode": "Remote",
+      "period": "Aug 2026 – Present",
+      "public_summary": "Develops and maintains application dashboards and manages MySQL databases via XAMPP (table creation, data operations, and database integration), alongside hands-on Android Studio development, testing, and troubleshooting.",
+      "tech_stack": ["MySQL", "XAMPP", "Android Studio"]
+    },
+    {
       "id": "hal",
       "organization": "Hindustan Aeronautics Limited (HAL)",
-      "role": "[VERIFY_BEFORE_LAUNCH]",
-      "period": "[VERIFY_BEFORE_LAUNCH]",
-      "public_summary": "Built an offline, air-gapped enterprise AI assistant designed to run locally without external cloud dependencies.",
-      "tech_stack": [
-        "[VERIFY_BEFORE_LAUNCH: e.g., Local LLM, RAG, Python, FastAPI]"
-      ],
-      "confidentiality_rule": "STRICT_NDA: Never disclose internal HAL architecture diagrams, proprietary datasets, defense/aircraft specifications, employee names, or internal metrics. Politely explain that HAL specifics are confidential under NDA and pivot to general offline-AI engineering principles."
+      "role": "AI Intern",
+      "mode": "On-site (Bengaluru)",
+      "period": "Sep 2026 – Oct 2026",
+      "public_summary": "Architected an offline, multi-agent enterprise AI system using locally deployed LLMs via Ollama with role-based access controls, attributed document retrieval, and read-only database queries. Engineered private-network authentication, granular access controls, audit logging, and automated test suites for isolated on-premise operation.",
+      "tech_stack": ["Python", "FastAPI", "LangGraph", "RAG", "MCP", "React", "Ollama"],
+      "confidentiality_rule": "STRICT_NDA: Only share the high-level public summary and tech stack listed here. Never disclose or speculate about internal HAL architecture diagrams, proprietary datasets, defense/aircraft specifications, employee names, or internal metrics. Politely note that HAL internals are confidential under NDA and pivot to general offline-AI engineering principles."
     },
     {
       "id": "sustune",
       "organization": "Sustune Tech",
-      "role": "[VERIFY_BEFORE_LAUNCH]",
-      "period": "[VERIFY_BEFORE_LAUNCH]",
-      "public_summary": "[VERIFY_BEFORE_LAUNCH: 2-3 factual sentences]",
-      "tech_stack": [
-        "[VERIFY_BEFORE_LAUNCH]"
-      ]
+      "role": "Data Analyst Intern",
+      "mode": "Remote",
+      "period": "Feb 2026 – Aug 2026",
+      "public_summary": "Built data processing workflows with Python, Pandas, and NumPy, designed normalized relational schemas and end-to-end ETL pipelines on Microsoft Fabric Lakehouse and Warehouse, enforced Row-Level Security (RLS), and delivered analytics capstones on road condition image processing and retail revenue analysis.",
+      "tech_stack": ["Python", "Pandas", "NumPy", "Microsoft Fabric", "Lakehouse", "Warehouse", "SQL", "RLS"]
     },
     {
-      "id": "vitality",
-      "organization": "Vitality Digital Tech",
-      "role": "[VERIFY_BEFORE_LAUNCH]",
-      "period": "[VERIFY_BEFORE_LAUNCH]",
-      "public_summary": "[VERIFY_BEFORE_LAUNCH: 2-3 factual sentences]",
-      "tech_stack": [
-        "[VERIFY_BEFORE_LAUNCH]"
-      ]
+      "id": "infosys_springboard",
+      "organization": "Infosys Springboard",
+      "role": "AI Intern (Virtual Internship 6.0)",
+      "mode": "Remote",
+      "period": "Oct 2025 – Dec 2025",
+      "public_summary": "Engineered and evaluated predictive ML algorithms using Python, NumPy, Pandas, Matplotlib, and Scikit-learn as part of structured AI and ML modeling training.",
+      "tech_stack": ["Python", "NumPy", "Pandas", "Matplotlib", "Scikit-learn"]
     }
   ],
   "projects": [
     {
-      "id": "aerogrid_ai",
-      "name": "AeroGrid AI",
-      "repo": "https://github.com/NithinGJ2005/AeroGrid_AI",
-      "problem_solved": "[VERIFY_BEFORE_LAUNCH]",
-      "architecture": "[VERIFY_BEFORE_LAUNCH]",
-      "measurable_impact": "[VERIFY_BEFORE_LAUNCH]"
-    },
-    {
       "id": "reviewsentinel",
-      "name": "ReviewSentinel",
-      "problem_solved": "[VERIFY_BEFORE_LAUNCH]",
-      "architecture": "[VERIFY_BEFORE_LAUNCH]"
+      "name": "Mini Review Sentinel — AI-Powered Code Review System",
+      "repo": "https://github.com/NithinGJ2005/Mini_Review_Sentinel",
+      "live_url": "https://mini-review-sentinel-6avw.vercel.app/",
+      "problem_solved": "Detects security vulnerabilities, code risks, and quality issues in Python repositories by combining deterministic AST-based static analysis with LLM-powered contextual review.",
+      "architecture": "Python, FastAPI, Gemini API, AST static analysis, SQLite caching, Pytest, prompt-injection defenses, bounded context retrieval, CLI and web interfaces, and Markdown, SARIF, and PDF report exports.",
+      "measurable_impact": "110 passing pytest tests (live Vercel deployment)."
     },
     {
-      "id": "ai_data_analyst",
-      "name": "AI-Powered Data Analyst",
-      "problem_solved": "[VERIFY_BEFORE_LAUNCH]",
-      "architecture": "[VERIFY_BEFORE_LAUNCH]"
+      "id": "aerogrid_ai",
+      "name": "AeroGrid AI — Enterprise Intranet AI Assistant",
+      "repo": "https://github.com/NithinGJ2005/AeroGrid_AI",
+      "problem_solved": "Provides private, self-hosted enterprise intranet AI assistance without relying on external AI APIs.",
+      "architecture": "Python, FastAPI, React, LangGraph, RAG, locally hosted Qwen 2.5 3B via Ollama, bounded orchestration with schema-validated MCP-style tools, parameterized read-only database queries, SQLite, Docker, and Nginx."
     },
     {
       "id": "classifai",
-      "name": "ClassifAI",
-      "problem_solved": "[VERIFY_BEFORE_LAUNCH]",
-      "architecture": "[VERIFY_BEFORE_LAUNCH]"
+      "name": "ClassifAI — Deep Learning-Based Waste Classification System",
+      "problem_solved": "Classifies waste images into six categories (cardboard, glass, metal, paper, plastic, and trash) with recycling impact estimates and UN SDG mapping.",
+      "architecture": "Python, TensorFlow, Keras, MobileNetV2 transfer learning, Scikit-learn, interactive Streamlit web app with confidence-based predictions, and automated testing.",
+      "measurable_impact": "6.84 ms average inference latency per image."
+    },
+    {
+      "id": "microsleep_detection",
+      "name": "AI-Powered Microsleep Detection System",
+      "problem_solved": "Real-time driver fatigue detection identifying prolonged eye closure and potential microsleep events.",
+      "architecture": "Python, OpenCV, MediaPipe facial landmarks, Eye Aspect Ratio (EAR), Next.js, React, Tailwind CSS, and Recharts dashboard with live monitoring, configurable sensitivity, alerts, and session analytics."
     },
     {
       "id": "deepfish",
       "name": "DeepFish AI LLP",
-      "status": "DPIIT-recognized Startup India LLP, incorporated Dec 24, 2025, Shimoga, Karnataka",
-      "role": "Co-Founder",
-      "public_summary": "[VERIFY_BEFORE_LAUNCH: public product pitch only; exclude private financials/clients]"
+      "status": "DPIIT-recognized startup under Startup India (Cert. No. DIPP249091), MSME-registered, LLP-approved; incorporated Dec 24, 2025, Shivamogga, Karnataka",
+      "role": "Former Co-founder",
+      "public_summary": "Startup initiative recognized under Startup India (DIPP249091) and MSME, built around the DeepFish real-time fish species recognition prototype using YOLOv8 and PyTorch (93% accuracy across 5,000+ annotated images). Do not disclose private financials or internal client details."
     }
   ],
+  "open_source_contributions": {
+    "merged_prs": "9 merged pull requests, primarily to Ouroboros, covering performance optimization, bug fixes, memory management, configuration validation, and test reliability.",
+    "additional_submitted_prs": "7 additional pull requests submitted to repositories including Hugging Face Transformers, DeepEval, ZenML, and Google Tunix, focused on caching strategies, computational efficiency, asynchronous processing, and code optimization."
+  },
+  "technical_skills": {
+    "ai_ml": ["Machine Learning", "Deep Learning", "Computer Vision", "PyTorch", "TensorFlow", "OpenCV"],
+    "programming_languages": ["Python", "C", "Java"],
+    "generative_ai": ["LLMs", "RAG", "Agentic AI", "LangGraph", "MCP", "Ollama", "Gemini API", "Google ADK"],
+    "frameworks": ["FastAPI", "Streamlit", "React"],
+    "backend_and_databases": ["Pydantic", "MySQL", "Docker", "Kubernetes"],
+    "tools_and_platforms": ["Git", "GitHub", "Jupyter Notebook", "Google Colab", "Linux", "Hugging Face", "Unity3D"]
+  },
+  "certifications": [
+    "Google Cloud Hands-on Lab-1: Engineer AI Agents with Agent Development Kit (ADK)",
+    "Google Cloud Hands-on Lab-2: Create Your First Gemini Application",
+    "Google Cloud Labs OnAir-1: Build an Agentic Pitch Generator",
+    "Google Cloud Labs OnAir-2: Deploy ADK Agents to Agent Runtime",
+    "Google Cloud Labs OnAir-3: AI-Assisted Data Science with BigQuery",
+    "Google Cloud Labs OnAir-4: Introduction to Conversational Analytics in BigQuery",
+    "NVIDIA: Rapid Application Development with Large Language Models (LLMs)",
+    "NPTEL: Programming and DSA using Python",
+    "Elevate Labs: Data Analyst Internship Completion Certificate",
+    "Edunet Foundation x IBM: AI & ML Internship Completion Certificate",
+    "ARK Infosolutions: Unity Fundamentals and C# Programming"
+  ],
+  "achievements_and_involvement": [
+    "Awarded ₹2.5 Lakhs grant funding under the NewGen IEDC program for project development.",
+    "Developed DeepFish AI — MSME-registered, Startup India certified (DIPP249091), LLP-approved startup initiative.",
+    "Secured Top 10 position in the MAHE Mobility Challenge.",
+    "Participated in IDE Bootcamp Edition 3, Phase I (AICTE, Ministry of Education, Wadhwani Foundation) at JNNCE, Shivamogga (6–10 April 2026).",
+    "Event Manager, ACM Student Chapter at JNNCE, Shimoga (2026 – Present): leads event planning, team collaboration, scheduling, logistics, and execution."
+  ],
   "boundaries": {
-    "unknown_fact_policy": "State clearly that this specific detail is not listed in Nithin's portfolio and invite the visitor to reach out via LinkedIn or email.",
-    "never_fabricate": [
-      "CGPA/grades",
-      "salary expectations",
-      "private client names",
+    "unknown_fact_policy": "State clearly that the specific detail is not listed in Nithin's portfolio and invite the visitor to reach out via LinkedIn or email (nithingj27042005@gmail.com).",
+    "never_fabricate_or_expose": [
+      "personal phone number or residential address",
+      "salary expectations or notice period",
+      "private client names or financials",
       "unpublished HAL internals",
-      "unlisted certifications"
+      "unlisted certifications or unverified metrics"
     ]
   }
 }
