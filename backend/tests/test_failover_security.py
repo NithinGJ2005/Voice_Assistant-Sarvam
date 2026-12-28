@@ -131,9 +131,39 @@ def test_api_session_and_origin_enforcement() -> None:
         allowed_origins_raw="https://nithingj.vercel.app,http://localhost:3000",
     )
     client = TestClient(create_app(cfg))
-    resp = client.post("/api/session", json={"mode": "voice"})
+    resp = client.post(
+        "/api/session",
+        json={"mode": "voice"},
+        headers={"x-vercel-ip-country": "DE"},
+    )
     assert resp.status_code == 200
     token = resp.json()["token"]
+
+    # EEA country must be baked into signed JWT as region_requires_sarvam=True
+    from app.core.security import verify_session_token
+
+    payload = verify_session_token(token, "test-secret")
+    assert payload is not None
+    assert payload["region_requires_sarvam"] is True
+
+    # Router respects JWT flag even when direct WS/HTTP request lacks GeoIP header
+    router = LLMRouter(
+        cfg,
+        gemini_provider=_EchoProvider("gemini"),
+        sarvam_provider=_EchoProvider("sarvam"),
+    )
+    assert router.select_chain(client_country=None, region_requires_sarvam=True)[0][2] == "sarvam-105b-conversations"
+
+    # cf-ipcountry header works on non-EEA -> EEA too
+    resp_cf = client.post(
+        "/api/session",
+        json={"mode": "text"},
+        headers={"cf-ipcountry": "GB"},
+    )
+    assert resp_cf.status_code == 200
+    payload_cf = verify_session_token(resp_cf.json()["token"], "test-secret")
+    assert payload_cf is not None
+    assert payload_cf["region_requires_sarvam"] is True
 
     # Unauthorized WS origin must be rejected
     try:
@@ -144,3 +174,19 @@ def test_api_session_and_origin_enforcement() -> None:
             raise AssertionError("Expected unauthorized origin rejection")
     except Exception:
         pass
+
+
+def test_configurable_unit_rates_meter_spend() -> None:
+    async def _run() -> None:
+        # Custom doubled TTS rate: 400 paise / 1000 chars = 0.4 paise/char
+        cfg = Settings(
+            daily_spend_cap_paise=400,
+            stt_paise_per_min=60,
+            tts_paise_per_1k_chars=400,
+        )
+        store = SpendAndRateStore(cfg)
+        assert await store.is_voice_allowed() is True
+        await store.record_tts_chars(1000)  # 1000 * 0.4 = 400 paise -> trips breaker
+        assert await store.is_voice_allowed() is False
+
+    asyncio.run(_run())

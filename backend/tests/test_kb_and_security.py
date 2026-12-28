@@ -18,7 +18,7 @@ from app.kb.loader import build_system_prompt, load_glossary, load_kb, sanitize_
 def test_kb_and_glossary_loaded() -> None:
     kb = load_kb()
     assert kb["profile"]["full_name"] == "Nithin G J"
-    assert len(kb["internships"]) == 3
+    assert len(kb["internships"]) == 4
     assert len(kb["projects"]) == 5
     hal = next(i for i in kb["internships"] if i["id"] == "hal")
     assert "STRICT_NDA" in hal["confidentiality_rule"]

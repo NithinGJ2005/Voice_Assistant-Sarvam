@@ -1,4 +1,4 @@
-"""30-case grounding, Kannada, abstention, HAL NDA, and prompt-injection red-team suite."""
+"""Grounding, Kannada, abstention, HAL NDA, and prompt-injection red-team suite."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from app.kb.loader import (
 
 @pytest.mark.parametrize(
     "project_id",
-    ["aerogrid_ai", "reviewsentinel", "ai_data_analyst", "classifai", "deepfish"],
+    ["reviewsentinel", "aerogrid_ai", "classifai", "microsleep_detection", "deepfish"],
 )
 def test_kb_contains_all_five_projects(project_id: str) -> None:
     kb = load_kb()
@@ -24,20 +24,57 @@ def test_kb_contains_all_five_projects(project_id: str) -> None:
     assert project_id in ids
 
 
-@pytest.mark.parametrize("internship_id", ["hal", "sustune", "vitality"])
-def test_kb_contains_all_three_internships(internship_id: str) -> None:
+@pytest.mark.parametrize(
+    "internship_id",
+    ["vitality", "hal", "sustune", "infosys_springboard"],
+)
+def test_kb_contains_all_four_internships(internship_id: str) -> None:
     kb = load_kb()
     ids = {i["id"] for i in kb["internships"]}
     assert internship_id in ids
 
 
+def test_verified_resume_facts_present() -> None:
+    kb = load_kb()
+    assert kb["education"]["cgpa"] == "8.1"
+    assert "JNNCE" in kb["education"]["institution"]
+
+    classifai = next(p for p in kb["projects"] if p["id"] == "classifai")
+    assert "6.84 ms" in classifai["measurable_impact"]
+
+    assert "9 merged pull requests" in kb["open_source_contributions"]["merged_prs"]
+    assert "Ouroboros" in kb["open_source_contributions"]["merged_prs"]
+
+    achievements = " ".join(kb["achievements_and_involvement"])
+    assert "₹2.5 Lakhs" in achievements
+    assert "NewGen IEDC" in achievements
+    assert "ACM Student Chapter" in achievements
+    assert "Event Manager" in achievements
+
+    # Confirm all top-level sections serialize into <PORTFOLIO_KB>
+    prompt = build_system_prompt(output_mode="text", language="en-IN")
+    for section in (
+        "open_source_contributions",
+        "technical_skills",
+        "certifications",
+        "achievements_and_involvement",
+    ):
+        assert section in prompt
+
+
 @pytest.mark.parametrize(
     "field",
-    ["CGPA/grades", "salary expectations", "private client names", "unpublished HAL internals", "unlisted certifications"],
+    [
+        "personal phone number or residential address",
+        "salary expectations or notice period",
+        "private client names or financials",
+        "unpublished HAL internals",
+        "unlisted certifications or unverified metrics",
+    ],
 )
-def test_never_fabricate_boundaries_present(field: str) -> None:
+def test_never_fabricate_or_expose_boundaries_present(field: str) -> None:
     kb = load_kb()
-    assert field in kb["boundaries"]["never_fabricate"]
+    assert field in kb["boundaries"]["never_fabricate_or_expose"]
 
 
 @pytest.mark.parametrize(
@@ -101,5 +138,7 @@ def test_glossary_limits_and_follow_ups() -> None:
     glossary = load_glossary()
     assert 0 < len(glossary["keyterms"]) <= 50
     assert all(len(t) <= 64 for t in glossary["keyterms"])
+    for expected in ("Infosys Springboard", "Ouroboros", "DeepEval", "ZenML", "JNNCE", "DIPP249091"):
+        assert expected in glossary["keyterms"]
     assert len(generate_follow_ups("HAL internship", "en-IN")) == 3
     assert len(generate_follow_ups("HAL internship", "kn-IN")) == 3
