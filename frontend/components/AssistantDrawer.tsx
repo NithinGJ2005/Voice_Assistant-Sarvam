@@ -29,12 +29,12 @@ export function AssistantDrawer() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [partialTranscript, setPartialTranscript] = useState("");
-  const [isWarmingUp, setIsWarmingUp] = useState(true);
+  const [healthState, setHealthState] = useState<"warming" | "ready" | "offline" | "eco">("warming");
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [ecoVoiceMode, setEcoVoiceMode] = useState(false);
   const [followUps, setFollowUps] = useState<string[]>([
-    "Tell me about HAL (NDA-safe)",
+    "Tell me about your HAL internship",
     "Walk me through AeroGrid AI",
     "What is DeepFish AI LLP?",
   ]);
@@ -47,24 +47,29 @@ export function AssistantDrawer() {
   const stopBrowserRecRef = useRef<(() => void) | null>(null);
 
   // Silent GET /health warm-up ping on page mount to absorb Render Free cold starts
-  useEffect(() => {
-    let active = true;
-    fetch(`${API_BASE}/health`)
-      .then((r) => r.json())
+  const checkHealth = useCallback(() => {
+    setHealthState("warming");
+    fetch(`${API_BASE}/health`, { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((data) => {
-        if (!active) return;
-        setIsWarmingUp(false);
         if (data.voice_allowed === false) {
           setEcoVoiceMode(true);
+          setHealthState("eco");
+        } else {
+          setHealthState("ready");
         }
       })
       .catch(() => {
-        if (active) setIsWarmingUp(false);
+        setHealthState("offline");
       });
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    checkHealth();
+  }, [checkHealth]);
 
   const ensureSession = useCallback(async (requestedMode: "voice" | "text") => {
     if (sessionToken) return sessionToken;
@@ -258,7 +263,12 @@ export function AssistantDrawer() {
 
     const ctx = new AudioContext();
     const blob = new Blob([PCM_WORKLET_PROCESSOR_CODE], { type: "application/javascript" });
-    await ctx.audioWorklet.addModule(URL.createObjectURL(blob));
+    const workletUrl = URL.createObjectURL(blob);
+    try {
+      await ctx.audioWorklet.addModule(workletUrl);
+    } finally {
+      URL.revokeObjectURL(workletUrl);
+    }
     const source = ctx.createMediaStreamSource(stream);
     const worklet = new AudioWorkletNode(ctx, "pcm-capture-processor");
 
@@ -297,10 +307,21 @@ export function AssistantDrawer() {
           <div className="flex items-center justify-between border-b px-4 py-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Nithin GJ Portfolio AI</h2>
-              {isWarmingUp && (
-                <p className="text-[11px] text-amber-600">Waking AI voice engine...</p>
+              {healthState === "warming" && (
+                <p className="text-[11px] text-amber-600">Warming up AI engine…</p>
               )}
-              {ecoVoiceMode && (
+              {healthState === "ready" && (
+                <p className="text-[11px] text-emerald-700">Ready</p>
+              )}
+              {healthState === "offline" && (
+                <button
+                  onClick={checkHealth}
+                  className="text-[11px] font-medium text-rose-700 underline"
+                >
+                  Offline — Tap to retry
+                </button>
+              )}
+              {(ecoVoiceMode || healthState === "eco") && (
                 <span className="inline-block rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
                   Eco Voice Mode
                 </span>
@@ -426,7 +447,7 @@ export function AssistantDrawer() {
                   placeholder={
                     language === "kn-IN"
                       ? "Nithin bagge keli (EN / ಕನ್ನಡ)..."
-                      : "Ask about projects, HAL, or DeepFish..."
+                      : "Ask about HAL, AeroGrid AI, Review Sentinel, or DeepFish..."
                   }
                   className="flex-1 rounded-lg border px-3 py-2 text-sm"
                 />

@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nithin GJ — Bilingual AI Portfolio Assistant</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        font-family: "Noto Sans Kannada", "Nirmala UI", system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      body { margin: 0; background: #f8fafc; color: #0f172a; min-height: 100vh; padding: 32px; }
+      .hero { max-width: 680px; }
+      .hero h1 { font-size: 28px; margin: 0 0 10px; letter-spacing: -0.02em; }
+      .hero p { color: #475569; line-height: 1.55; margin: 8px 0; }
+      .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e2e8f0; color: #334155; border: 0; cursor: default; }
+      .badge.warming { background: #fef3c7; color: #92400e; }
+      .badge.ok { background: #dcfce7; color: #166534; }
+      .badge.err { background: #fee2e2; color: #991b1b; cursor: pointer; }
+      .badge.eco { background: #dbeafe; color: #1e40af; }
+      .fab { position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff; border: 0; padding: 12px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 10px 25px rgba(0,0,0,.15); }
+      .drawer { position: fixed; bottom: 20px; right: 20px; width: 380px; max-width: calc(100vw - 24px); height: 560px; max-height: calc(100vh - 36px); background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,.18); }
+      .hidden { display: none !important; }
+      .hdr { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid #e2e8f0; gap: 8px; }
+      .hdr h2 { margin: 0; font-size: 14px; }
+      .hdr-btns { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+      .pill-btn { border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
+      .pill-btn.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+      .status-line { font-size: 11px; margin-top: 2px; background: none; border: 0; padding: 0; color: #64748b; text-align: left; }
+      .status-line.ok { color: #15803d; font-weight: 600; }
+      .status-line.warming { color: #b45309; font-weight: 600; }
+      .status-line.err { color: #b91c1c; font-weight: 600; cursor: pointer; text-decoration: underline; }
+      .status-line.eco { color: #1d4ed8; font-weight: 600; }
+      .notice { background: #f1f5f9; border-bottom: 1px solid #e2e8f0; padding: 8px 12px; font-size: 11px; color: #475569; line-height: 1.4; }
+      .msgs { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+      .msg { padding: 8px 12px; border-radius: 10px; max-width: 86%; line-height: 1.45; white-space: pre-wrap; }
+      .msg.user { align-self: flex-end; background: #0f172a; color: #fff; }
+      .msg.assistant { align-self: flex-start; background: #f1f5f9; color: #0f172a; }
+      .partial { align-self: flex-end; background: #e2e8f0; color: #334155; font-style: italic; font-size: 12px; padding: 6px 10px; border-radius: 8px; }
+      .chips-wrap { border-top: 1px solid #e2e8f0; background: #f8fafc; padding: 8px 12px; }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+      .chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 11px; cursor: pointer; color: #0f172a; }
+      .chip:hover { background: #f1f5f9; }
+      .links { display: flex; gap: 14px; font-size: 11px; }
+      .links a { color: #334155; font-weight: 600; }
+      .input-bar { border-top: 1px solid #e2e8f0; padding: 10px; display: flex; gap: 8px; align-items: center; }
+      .input-bar input { flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+      .send-btn { background: #0f172a; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+      .stop-btn { background: #fff; color: #be123c; border: 1px solid #fda4af; border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+      .voice-hint { font-size: 11px; color: #64748b; padding: 0 12px 8px; }
+      @media (max-width: 520px) {
+        body { padding: 18px; }
+        .drawer { right: 12px; left: 12px; bottom: 12px; width: auto; height: 78vh; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="hero">
+      <h1>Nithin G J — Bilingual AI Portfolio Assistant</h1>
+      <p>
+        Interactive English &amp; ಕನ್ನಡ (Kanglish) voice-and-text assistant powered by Architecture C-1:
+        <strong>Sarvam Saaras v4</strong> (STT), <strong>Gemini 3.5 Flash-Lite</strong> /
+        <strong>Sarvam 105B</strong> (LLM router), and <strong>Sarvam Bulbul v4 Flash</strong> (TTS).
+      </p>
+      <p>
+        Engine status:
+        <button id="backendStatus" type="button" class="badge warming">Warming up AI engine…</button>
+      </p>
+      <p style="font-size: 12px;">
+        Same-origin preview mode active (production frontend runs on <code>nithingj.vercel.app</code>).
+      </p>
+    </div>
+
+    <button id="openBtn" class="fab hidden">Ask Nithin's AI (EN / ಕನ್ನಡ)</button>
+
+    <div id="drawer" class="drawer">
+      <div class="hdr">
+        <div>
+          <h2>Nithin GJ Portfolio AI</h2>
+          <button id="drawerStatus" type="button" class="status-line warming">Warming up AI engine…</button>
+        </div>
+        <div class="hdr-btns">
+          <button id="langBtn" class="pill-btn">EN</button>
+          <button id="modeBtn" class="pill-btn">Text</button>
+          <button id="closeBtn" class="pill-btn">Close</button>
+        </div>
+      </div>
+
+      <div class="notice">
+        Voice is processed in real time by Sarvam AI and Google AI to answer questions about Nithin GJ's portfolio.
+        No audio is saved by this site. Please avoid sharing confidential or personal details.
+      </div>
+
+      <div id="msgs" class="msgs">
+        <div class="msg assistant">Hi! Ask me about Nithin's HAL internship, AeroGrid AI, Mini Review Sentinel, DeepFish AI LLP, ClassifAI, or Microsleep Detection.</div>
+        <div id="partialCaption" class="partial hidden"></div>
+      </div>
+
+      <div class="chips-wrap">
+        <div id="chips" class="chips"></div>
+        <div class="links">
+          <a href="https://nithingj.vercel.app/" target="_blank" rel="noreferrer">Portfolio / Resume</a>
+          <a href="https://github.com/NithinGJ2005" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://linkedin.com/in/nithingj2005" target="_blank" rel="noreferrer">LinkedIn</a>
+        </div>
+      </div>
+
+      <form id="chatForm" class="input-bar">
+        <input id="chatInput" maxlength="500" placeholder="Ask about projects, HAL, or DeepFish..." />
+        <button id="sendBtn" type="submit" class="send-btn">Send</button>
+      </form>
+
+      <div id="voiceBar" class="hidden">
+        <div class="input-bar">
+          <button id="micBtn" type="button" class="send-btn" style="flex:1;">Tap to Speak</button>
+          <button id="stopBtn" type="button" class="stop-btn">Stop / Interrupt</button>
+        </div>
+        <div class="voice-hint">Tip: Press <strong>Space</strong> to interrupt playback anytime.</div>
+      </div>
+    </div>
+
+    <script>
+      // Same-origin by default (no hardcoded localhost:8000). Override via window.API_BASE_URL when hosted separately.
+      const API_BASE = (window.API_BASE_URL || window.location.origin).replace(/\/+$/, "");
+      const WS_PROTO = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const WS_BASE = window.API_BASE_URL
+        ? API_BASE.replace(/^http/, "ws")
+        : `${WS_PROTO}//${window.location.host}`;
+
+      let language = "en-IN";
+      let mode = "text";
+      let token = null;
+      let ecoVoiceMode = false;
+      let isListening = false;
+      let recognition = null;
+
+      const el = (id) => document.getElementById(id);
+
+      const setEngineStatus = (state, label) => {
+        const badge = el("backendStatus");
+        const drawer = el("drawerStatus");
+        badge.textContent = label;
+        drawer.textContent = label;
+        badge.className = `badge ${state}`;
+        drawer.className = `status-line ${state}`;
+      };
+
+      async function checkHealth() {
+        setEngineStatus("warming", "Warming up AI engine…");
+        try {
+          const r = await fetch(`${API_BASE}/health`, { cache: "no-store" });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const d = await r.json();
+          if (d.voice_allowed === false) {
+            ecoVoiceMode = true;
+            setEngineStatus("eco", "Eco Voice Mode");
+          } else {
+            ecoVoiceMode = false;
+            setEngineStatus("ok", "Ready");
+          }
+        } catch {
+          setEngineStatus("err", "Offline — Tap to retry");
+        }
+      }
+
+      el("backendStatus").onclick = checkHealth;
+      el("drawerStatus").onclick = checkHealth;
+      checkHealth();
+
+      const renderChips = (list) => {
+        el("chips").innerHTML = "";
+        list.slice(0, 3).forEach((text) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "chip";
+          b.textContent = text;
+          b.onclick = () => sendMessage(text);
+          el("chips").appendChild(b);
+        });
+      };
+
+      renderChips([
+        "Tell me about your HAL internship",
+        "Walk me through AeroGrid AI",
+        "What is DeepFish AI LLP?",
+      ]);
+
+      const addMsg = (role, text) => {
+        const div = document.createElement("div");
+        div.className = `msg ${role}`;
+        div.textContent = text;
+        el("msgs").insertBefore(div, el("partialCaption"));
+        el("msgs").scrollTop = el("msgs").scrollHeight;
+        return div;
+      };
+
+      async function ensureSession() {
+        if (token) return token;
+        const r = await fetch(`${API_BASE}/api/session`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode }),
+        });
+        if (!r.ok) throw new Error(`Session init failed (HTTP ${r.status})`);
+        const data = await r.json();
+        token = data.token;
+        if (data.voice_allowed === false) {
+          ecoVoiceMode = true;
+          setEngineStatus("eco", "Eco Voice Mode");
+        }
+        return token;
+      }
+
+      async function sendMessage(text) {
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        addMsg("user", trimmed);
+        el("chatInput").value = "";
+        const replyDiv = addMsg("assistant", "…");
+
+        try {
+          const jwt = await ensureSession();
+          const resp = await fetch(`${API_BASE}/api/chat`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${jwt}`,
+            },
+            body: JSON.stringify({ message: trimmed, language }),
+          });
+          if (!resp.ok || !resp.body) {
+            replyDiv.textContent = `Error: HTTP ${resp.status}`;
+            return;
+          }
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder();
+          let full = "";
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            for (const line of decoder.decode(value, { stream: true }).split("\n")) {
+              if (!line.startsWith("data:")) continue;
+              const raw = line.slice(5).trim();
+              if (raw === "[DONE]") break;
+              try {
+                const parsed = JSON.parse(raw);
+                if (parsed.delta) {
+                  full += parsed.delta;
+                  replyDiv.textContent = full;
+                }
+                if (parsed.error) {
+                  replyDiv.textContent = `Backend message: ${parsed.error}`;
+                }
+                if (Array.isArray(parsed.follow_ups)) {
+                  renderChips(parsed.follow_ups);
+                }
+              } catch {}
+            }
+          }
+          if (!full && replyDiv.textContent === "…") {
+            replyDiv.textContent = "Configure GEMINI_API_KEY / SARVAM_API_KEY on the server to enable live LLM responses.";
+          }
+        } catch (err) {
+          replyDiv.textContent = `Request failed: ${err.message}`;
+        }
+      }
+
+      const stopAll = () => {
+        if (recognition) {
+          try { recognition.stop(); } catch {}
+          recognition = null;
+        }
+        isListening = false;
+        el("micBtn").textContent = "Tap to Speak";
+        el("partialCaption").classList.add("hidden");
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      };
+
+      el("stopBtn").onclick = stopAll;
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space" && mode === "voice" && document.activeElement?.tagName !== "INPUT") {
+          e.preventDefault();
+          stopAll();
+        }
+      });
+
+      el("micBtn").onclick = () => {
+        if (isListening) {
+          stopAll();
+          return;
+        }
+        const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!Ctor) {
+          addMsg("assistant", "Browser Web Speech API not supported here — switching to Text Mode.");
+          mode = "text";
+          el("modeBtn").textContent = "Text";
+          el("voiceBar").classList.add("hidden");
+          el("chatForm").classList.remove("hidden");
+          return;
+        }
+        recognition = new Ctor();
+        recognition.lang = language;
+        recognition.interimResults = true;
+        recognition.onresult = (event) => {
+          const last = event.results[event.results.length - 1];
+          const text = last?.[0]?.transcript?.trim() || "";
+          if (!text) return;
+          if (last.isFinal) {
+            stopAll();
+            sendMessage(text);
+          } else {
+            el("partialCaption").textContent = text;
+            el("partialCaption").classList.remove("hidden");
+          }
+        };
+        recognition.onerror = () => stopAll();
+        recognition.start();
+        isListening = true;
+        el("micBtn").textContent = "Stop & Send";
+      };
+
+      el("openBtn").onclick = () => {
+        el("drawer").classList.remove("hidden");
+        el("openBtn").classList.add("hidden");
+      };
+      el("closeBtn").onclick = () => {
+        el("drawer").classList.add("hidden");
+        el("openBtn").classList.remove("hidden");
+      };
+      el("langBtn").onclick = () => {
+        language = language === "en-IN" ? "kn-IN" : "en-IN";
+        el("langBtn").textContent = language === "en-IN" ? "EN" : "ಕನ್ನಡ";
+        el("chatInput").placeholder =
+          language === "kn-IN" ? "Nithin bagge keli (EN / ಕನ್ನಡ)..." : "Ask about projects, HAL, or DeepFish...";
+      };
+      el("modeBtn").onclick = () => {
+        mode = mode === "text" ? "voice" : "text";
+        el("modeBtn").textContent = mode === "text" ? "Text" : "Voice";
+        el("chatForm").classList.toggle("hidden", mode === "voice");
+        el("voiceBar").classList.toggle("hidden", mode !== "voice");
+      };
+      el("chatForm").onsubmit = (e) => {
+        e.preventDefault();
+        sendMessage(el("chatInput").value);
+      };
+      // Expose derived WS endpoint for debugging
+      window.__PORTFOLIO_WS_BASE = WS_BASE;
+    </script>
+  </body>
+</html>
