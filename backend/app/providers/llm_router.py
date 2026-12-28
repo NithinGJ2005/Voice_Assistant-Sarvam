@@ -168,9 +168,17 @@ class LLMRouter:
         self.gemini = gemini_provider or GeminiProvider(settings.gemini_api_key)
         self.sarvam = sarvam_provider or SarvamLLMProvider(settings.sarvam_api_key)
 
-    def select_chain(self, client_country: str | None = None) -> list[tuple[str, BaseLLMProvider, str]]:
+    def select_chain(
+        self,
+        client_country: str | None = None,
+        region_requires_sarvam: bool = False,
+    ) -> list[tuple[str, BaseLLMProvider, str]]:
         """Build ordered provider chain honoring PRIMARY_LLM and EEA/CH/UK compliance."""
-        if self.settings.primary_llm == "sarvam" or is_eea_ch_uk(client_country):
+        if (
+            self.settings.primary_llm == "sarvam"
+            or region_requires_sarvam
+            or is_eea_ch_uk(client_country)
+        ):
             return [
                 ("sarvam", self.sarvam, self.settings.sarvam_llm_model),
             ]
@@ -186,9 +194,10 @@ class LLMRouter:
         system_prompt: str,
         client_country: str | None = None,
         ttft_timeout_s: float = 8.0,
+        region_requires_sarvam: bool = False,
     ) -> AsyncIterator[str]:
         """Stream tokens with automatic 429/timeout failover across the provider chain."""
-        chain = self.select_chain(client_country)
+        chain = self.select_chain(client_country, region_requires_sarvam=region_requires_sarvam)
         last_error: Exception | None = None
 
         for idx, (_label, provider, model) in enumerate(chain):

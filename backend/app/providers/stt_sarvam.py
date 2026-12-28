@@ -106,8 +106,13 @@ class SarvamSTTClient:
         params = urlencode(
             {
                 "model": self.settings.sarvam_stt_model,
-                "language-code": language_code,
+                "language-code": (
+                    language_code
+                    if (language_code != "auto" or self.settings.stt_use_auto_lid)
+                    else "en-IN"
+                ),
                 "mode": mode,
+                "stream_type": "fast",
                 "sample_rate": "16000",
                 "input_audio_codec": "pcm_s16le",
                 "high_vad_sensitivity": "true",
