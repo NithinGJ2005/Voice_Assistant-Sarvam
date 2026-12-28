@@ -73,6 +73,17 @@ class Settings(BaseModel):
     daily_spend_cap_paise: int = Field(
         default_factory=lambda: int(os.getenv("DAILY_SPEND_CAP_PAISE", "1500"))
     )
+    # Configurable unit rates (avoid hardcoded assumptions as intro pricing expires)
+    stt_paise_per_min: float = Field(
+        default_factory=lambda: float(os.getenv("STT_PAISE_PER_MIN", "49"))
+    )
+    tts_paise_per_1k_chars: float = Field(
+        default_factory=lambda: float(os.getenv("TTS_PAISE_PER_1K_CHARS", "200"))
+    )
+    # Sarvam STT FAQ notes +10% LID surcharge for language_code="auto"
+    stt_use_auto_lid: bool = Field(
+        default_factory=lambda: os.getenv("STT_USE_AUTO_LID", "true").lower() == "true"
+    )
     voice_enabled: bool = Field(
         default_factory=lambda: os.getenv("VOICE_ENABLED", "true").lower() == "true"
     )

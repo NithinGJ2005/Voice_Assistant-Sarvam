@@ -20,6 +20,8 @@ class TurnLatencyMetrics:
     mode: str  # "voice" | "text"
     language: str
     provider: str = ""
+    fallback_tier: int = 1
+    estimated_paise: float = 0.0
     t_start: float = field(default_factory=time.monotonic)
     t_speech_end_ms: float | None = None
     t_stt_final_ms: float | None = None

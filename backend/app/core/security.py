@@ -43,8 +43,9 @@ def create_session_token(
     ip: str,
     ttl_seconds: int = 600,
     session_id: str | None = None,
+    region_requires_sarvam: bool = False,
 ) -> tuple[str, str]:
-    """Mint a short-lived HS256 JWT for a client session."""
+    """Mint a short-lived HS256 JWT containing session_id, ip_hash, and EEA/CH/UK flag."""
     sid = session_id or str(uuid.uuid4())
     now = int(time.time())
     header = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
@@ -53,6 +54,7 @@ def create_session_token(
             {
                 "sub": sid,
                 "ip_hash": hashlib.sha256(ip.encode()).hexdigest()[:16],
+                "region_requires_sarvam": bool(region_requires_sarvam),
                 "iat": now,
                 "exp": now + ttl_seconds,
             }
@@ -180,14 +182,14 @@ class SpendAndRateStore:
         return count <= self.settings.max_voice_sessions_per_day
 
     async def record_stt_bytes(self, pcm_bytes: int) -> int:
-        """Meter 16 kHz Int16 mono PCM bytes at Rs 0.49/min (~0.00255 paise/byte)."""
-        paise = max(1, round((pcm_bytes / 32000.0) * (49.0 / 60.0)))
+        """Meter 16 kHz Int16 mono PCM bytes at configurable stt_paise_per_min."""
+        paise = max(1, round((pcm_bytes / 32000.0) * (self.settings.stt_paise_per_min / 60.0)))
         key = f"spend:{ist_date_key()}"
         return await self.incr_with_ttl(key, paise, 90000)
 
     async def record_tts_chars(self, char_count: int) -> int:
-        """Meter Bulbul v4 Flash at Rs 2.00/1000 chars (0.2 paise/char)."""
-        paise = max(1, round(char_count * 0.2))
+        """Meter Bulbul v4 Flash at configurable tts_paise_per_1k_chars."""
+        paise = max(1, round(char_count * (self.settings.tts_paise_per_1k_chars / 1000.0)))
         key = f"spend:{ist_date_key()}"
         return await self.incr_with_ttl(key, paise, 90000)
 
