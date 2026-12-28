@@ -32,3 +32,9 @@ build/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Audio dumps & local logs
+*.mp3
+*.wav
+*.log
+logs/
