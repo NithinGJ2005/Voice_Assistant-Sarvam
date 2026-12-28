@@ -102,6 +102,7 @@ class ConversationOrchestrator:
         user_text: str,
         language: Literal["en-IN", "kn-IN"] = "en-IN",
         client_country: str | None = None,
+        region_requires_sarvam: bool = False,
     ) -> AsyncIterator[str]:
         """Stream a text-mode turn and persist it in Redis sliding 10-turn history."""
         runtime = self.get_or_create_session(session_id)
@@ -129,6 +130,7 @@ class ConversationOrchestrator:
                 system_prompt=system_prompt,
                 client_country=client_country,
                 ttft_timeout_s=self.settings.llm_ttft_timeout_s,
+                region_requires_sarvam=region_requires_sarvam,
             ):
                 metrics.mark_llm_first_token()
                 collected.append(token)
@@ -150,6 +152,7 @@ class ConversationOrchestrator:
         send_json: Callable[[dict[str, Any]], Awaitable[None]],
         send_bytes: Callable[[bytes], Awaitable[None]],
         client_country: str | None = None,
+        region_requires_sarvam: bool = False,
     ) -> None:
         """Execute a voice turn: LLM -> sentence-chunked Bulbul TTS -> WS out."""
         runtime = self.get_or_create_session(session_id)
@@ -190,6 +193,7 @@ class ConversationOrchestrator:
                 system_prompt=system_prompt,
                 client_country=client_country,
                 ttft_timeout_s=self.settings.llm_ttft_timeout_s,
+                region_requires_sarvam=region_requires_sarvam,
             ):
                 metrics.mark_llm_first_token()
                 collected.append(token)

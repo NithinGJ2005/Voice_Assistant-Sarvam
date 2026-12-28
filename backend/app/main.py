@@ -6,11 +6,23 @@ import asyncio
 import json
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
@@ -24,7 +36,7 @@ from app.core.security import (
 )
 from app.kb.loader import generate_follow_ups, load_glossary, load_kb
 from app.providers.base import QuotaExceeded402
-from app.providers.llm_router import LLMRouter
+from app.providers.llm_router import LLMRouter, is_eea_ch_uk
 from app.providers.stt_sarvam import SarvamSTTClient
 from app.providers.tts_sarvam import SarvamTTSClient
 
@@ -80,6 +92,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "x-vercel-ip-country"],
     )
 
+    PREVIEW_HTML = Path(__file__).resolve().parents[2] / "frontend" / "preview" / "index.html"
+
+    @app.get("/")
+    async def preview_index():
+        """Serve the local same-origin preview UI when present."""
+        if PREVIEW_HTML.exists():
+            return FileResponse(PREVIEW_HTML)
+        return {"service": "Nithin GJ Bilingual Portfolio Assistant", "health": "/health"}
+
     @app.get("/health")
     async def health() -> dict[str, Any]:
         """Silent cold-start wake-up endpoint."""
@@ -90,7 +111,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.post("/api/session", response_model=SessionResponse)
-    async def create_session(request: Request, body: SessionRequest) -> SessionResponse:
+    async def create_session(
+        request: Request,
+        body: SessionRequest,
+        x_vercel_ip_country: str | None = Header(default=None),
+        cf_ipcountry: str | None = Header(default=None),
+    ) -> SessionResponse:
         client_ip = request.client.host if request.client else "unknown"
         ok = await verify_turnstile(
             body.turnstile_token,
@@ -106,10 +132,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not await store.check_and_record_voice_session(client_ip):
                 raise HTTPException(status_code=429, detail="Daily voice session limit reached")
 
+        country = x_vercel_ip_country or cf_ipcountry
+        region_requires_sarvam = is_eea_ch_uk(country)
         token, sid = create_session_token(
             secret=cfg.session_jwt_secret,
             ip=client_ip,
             ttl_seconds=cfg.session_ttl_seconds,
+            region_requires_sarvam=region_requires_sarvam,
         )
         return SessionResponse(
             session_id=sid,
@@ -124,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         body: ChatRequest,
         authorization: str | None = Header(default=None),
         x_vercel_ip_country: str | None = Header(default=None),
+        cf_ipcountry: str | None = Header(default=None),
     ) -> StreamingResponse:
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(status_code=401, detail="Missing session token")
@@ -137,6 +167,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=429, detail="Hourly text turn limit reached")
 
         session_id = str(payload["sub"])
+        client_country = x_vercel_ip_country or cf_ipcountry
+        region_requires_sarvam = bool(payload.get("region_requires_sarvam", False))
 
         async def event_stream():
             try:
@@ -144,7 +176,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     session_id=session_id,
                     user_text=body.message,
                     language=body.language,
-                    client_country=x_vercel_ip_country,
+                    client_country=client_country,
+                    region_requires_sarvam=region_requires_sarvam,
                 ):
                     yield f"data: {json.dumps({'delta': delta})}\n\n"
                 follow_ups = generate_follow_ups(body.message, body.language)
@@ -154,6 +187,76 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 yield f"data: {json.dumps({'error': str(exc)})}\n\n"
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+    @app.post("/api/voice/turn")
+    async def voice_turn_rest(
+        request: Request,
+        audio: UploadFile = File(...),
+        language: Literal["en-IN", "kn-IN"] = Form(default="en-IN"),
+        authorization: str | None = Header(default=None),
+        x_vercel_ip_country: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        """Turn-based REST fallback for push-to-talk on networks that block WebSockets."""
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(status_code=401, detail="Missing session token")
+        token = authorization.split(" ", 1)[1].strip()
+        payload = verify_session_token(token, cfg.session_jwt_secret)
+        if not payload:
+            raise HTTPException(status_code=401, detail="Invalid or expired session token")
+
+        raw_bytes = await audio.read()
+        max_bytes = cfg.max_audio_turn_seconds * 32000 + 4096
+        if not raw_bytes or len(raw_bytes) > max_bytes:
+            raise HTTPException(status_code=400, detail="Audio turn must be between 1 byte and 25 seconds")
+
+        if not await store.is_voice_allowed():
+            return {
+                "mode_change": "browser_voice_fallback",
+                "transcript": "",
+                "reply": "",
+                "follow_ups": generate_follow_ups("", language),
+            }
+
+        await store.record_stt_bytes(len(raw_bytes))
+        is_wav = raw_bytes[:4] == b"RIFF"
+        try:
+            stt_event = await asyncio.wait_for(
+                stt_client.transcribe_rest(
+                    raw_bytes,
+                    is_raw_pcm=not is_wav,
+                    language_code="auto",
+                    mode="codemix",
+                ),
+                timeout=cfg.stt_turn_timeout_s,
+            )
+        except QuotaExceeded402:
+            await store.trip_sarvam_circuit()
+            return {
+                "mode_change": "browser_voice_fallback",
+                "transcript": "",
+                "reply": "",
+                "follow_ups": generate_follow_ups("", language),
+            }
+
+        detected_lang: Literal["en-IN", "kn-IN"] = (
+            "kn-IN" if stt_event.language_code.startswith("kn") else language
+        )
+        session_id = str(payload["sub"])
+        reply_parts: list[str] = []
+        async for delta in orchestrator.stream_text_turn(
+            session_id=session_id,
+            user_text=stt_event.text,
+            language=detected_lang,
+            client_country=x_vercel_ip_country,
+        ):
+            reply_parts.append(delta)
+
+        return {
+            "transcript": stt_event.text,
+            "language_code": detected_lang,
+            "reply": "".join(reply_parts).strip(),
+            "follow_ups": generate_follow_ups(stt_event.text, detected_lang),
+        }
 
     @app.websocket("/ws/voice")
     async def voice_ws(
@@ -177,7 +280,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         await websocket.accept()
         session_id = str(payload["sub"])
-        client_country = websocket.headers.get("x-vercel-ip-country")
+        client_country = websocket.headers.get("x-vercel-ip-country") or websocket.headers.get("cf-ipcountry")
+        region_requires_sarvam = bool(payload.get("region_requires_sarvam", False))
         started_at = time.monotonic()
         pcm_buffer = bytearray()
         active_language: Literal["en-IN", "kn-IN"] = "en-IN"
@@ -260,6 +364,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                 send_json=send_json,
                                 send_bytes=send_bytes,
                                 client_country=client_country,
+                                region_requires_sarvam=region_requires_sarvam,
                             )
                         )
         except WebSocketDisconnect:
