@@ -5,7 +5,16 @@ Multilingual (**English + Kannada + Kanglish**) AI Voice-and-Text Portfolio Assi
 - **Live Portfolio:** https://nithingj.vercel.app/
 - **Backend API (Render Free):** `<RENDER_SERVICE_URL>` *(set after importing `render.yaml`)*
 
+![Architecture Flow](docs/architecture-flow.png)
+
 ---
+
+## Deployment Options
+
+| Option | Cold Start | Voice Transport | Infra Needed | Best For |
+|--------|-----------|-----------------|--------------|----------|
+| **Vercel-Only Serverless** (`vercel-serverless/`) | Near-instant | Push-to-talk + Browser Web Speech / REST STT & TTS | Vercel Hobby only | **Recommended ₹0 launch** |
+| **FastAPI + Render Free** (`backend/`) | ~60 s idle wake | Full-duplex Realtime WebSocket (`AudioWorklet`) | Vercel + Render Free | Optional streaming upgrade |
 
 ## Architecture C-1 Overview
 
@@ -13,6 +22,7 @@ Multilingual (**English + Kannada + Kanglish**) AI Voice-and-Text Portfolio Assi
 - **Reasoning LLM Router:** `gemini-3.5-flash-lite` (primary) → `gemini-3.1-flash-lite` (HTTP 429 failover) → `sarvam-105b-conversations` (overflow & mandatory EEA/CH/UK compliance route).
 - **Text-to-Speech (TTS):** Sarvam `bulbul:v4-flash` (sentence-chunked HTTP stream & WebSocket, explicit per-language speakers, `en-IN`/`kn-IN`, optional `dict_id` pronunciation dictionary).
 - **Knowledge Base:** RAM-cached structured JSON (`backend/app/kb/nithin_kb.json`, ~2,200 tokens) — 0 ms retrieval latency, zero hallucinations from chunk splitting, and zero vector DB memory overhead.
+- **Zero-API-Cost Topic Guardrail:** Deterministic pre-LLM router (`backend/app/core/topic_router.py` + `canned_responses.py`) deflects off-topic trivia, coding homework, private-info probes, HAL NDA probes, prompt injections, greetings, and thanks/bye at **₹0.00 LLM/TTS cost** without installing `langgraph` or `langchain-core`.
 - **Zero-Card Hosting:** Vercel Hobby (frontend) + Render Free Web Service (FastAPI, `--workers 1`) + Upstash Redis Free (Mumbai region).
 
 ## Engineering Trade-Offs
@@ -30,6 +40,8 @@ Multilingual (**English + Kannada + Kanglish**) AI Voice-and-Text Portfolio Assi
 | **Tier 2** | Gemini 429 | Fail over to `gemini-3.1-flash-lite` → `sarvam-105b-conversations` | Imperceptible (~200 ms added latency) |
 | **Tier 3** | Sarvam 402 or daily paise cap | Trip Redis circuit breaker; emit `mode_change: browser_voice_fallback` | Chrome/Edge Web Speech API + "Eco Voice Mode" pill |
 | **Tier 4** | No Web Speech API + no credits | Lock session to bilingual Text Mode | Clean instant text chat at ₹0 cost |
+
+> **Pricing note:** `sarvam-105b-conversations` introductory rates (₹10 input / ₹0.25 cached / ₹25 output per 1M tokens) are scheduled through Dec 31, 2026; unit cost rates (`STT_PAISE_PER_MIN`, `TTS_PAISE_PER_1K_CHARS`) are env-configurable in `config.py` so billing caps stay accurate without code changes.
 
 ## Local Development
 

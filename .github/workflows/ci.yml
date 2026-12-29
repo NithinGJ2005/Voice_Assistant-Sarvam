@@ -26,6 +26,10 @@ jobs:
       - name: Compile-check Python modules
         run: python -m compileall -q app scripts tests
 
+      - name: Validate KB and pronunciation glossary limits
+        run: |
+          python -c "import json, pathlib; kb_t=pathlib.Path('app/kb/nithin_kb.json').read_text('utf-8'); json.loads(kb_t); assert 'VERIFY_BEFORE_LAUNCH' not in kb_t, 'Found placeholder!'; g=json.loads(pathlib.Path('app/kb/pronunciation_glossary.json').read_text('utf-8')); kt=g['keyterms']; assert len(kt)<=50 and all(len(t)<=64 for t in kt), 'Glossary limit exceeded!'; print('KB & glossary OK:', len(kt), 'keyterms')"
+
       - name: Run pytest suite
         run: pytest -v
 
