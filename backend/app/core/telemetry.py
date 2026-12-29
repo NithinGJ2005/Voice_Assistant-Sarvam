@@ -22,6 +22,9 @@ class TurnLatencyMetrics:
     provider: str = ""
     fallback_tier: int = 1
     estimated_paise: float = 0.0
+    llm_skipped: bool = False
+    tts_cached: bool = False
+    route_reason: str = ""
     t_start: float = field(default_factory=time.monotonic)
     t_speech_end_ms: float | None = None
     t_stt_final_ms: float | None = None

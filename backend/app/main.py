@@ -26,11 +26,14 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
-from app.core.orchestrator import ConversationOrchestrator
+from app.core.canned_responses import CANNED_RESPONSES
+from app.core.orchestrator import CANNED_AUDIO_DIR, ConversationOrchestrator
 from app.core.security import (
     SpendAndRateStore,
     create_session_token,
+    extract_client_ip,
     verify_origin,
+    verify_proxy_secret,
     verify_session_token,
     verify_turnstile,
 )
@@ -67,8 +70,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     tts_client = SarvamTTSClient(cfg)
     orchestrator = ConversationOrchestrator(cfg, store, llm_router, tts_client)
 
+    ALLOWED_CANNED_AUDIO: frozenset[str] = frozenset(
+        {
+            *(
+                f"{reply.audio_key}_{lang}.mp3"
+                for bucket in CANNED_RESPONSES.values()
+                for lang, reply in bucket.items()
+            ),
+            "filler_en.mp3",
+            "filler_kn.mp3",
+        }
+    )
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        # Fail-closed production config validation
+        import logging
+
+        for msg in cfg.validate_production_safety():
+            logging.getLogger("portfolio_assistant").warning(msg)
         # Warm RAM-cached KB and glossary at boot (0 ms retrieval)
         load_kb()
         load_glossary()
@@ -110,14 +130,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "primary_llm": cfg.primary_llm,
         }
 
+    @app.get("/api/audio/canned/{filename}")
+    async def get_canned_audio(filename: str):
+        """Serve pre-cached static canned/filler MP3s using a strict allowlist (zero traversal)."""
+        if filename not in ALLOWED_CANNED_AUDIO:
+            raise HTTPException(status_code=404, detail="Audio clip not found")
+        target = (CANNED_AUDIO_DIR / filename).resolve()
+        if target.parent != CANNED_AUDIO_DIR.resolve() or not target.exists():
+            raise HTTPException(status_code=404, detail="Audio clip not generated")
+        return FileResponse(target, media_type="audio/mpeg")
+
     @app.post("/api/session", response_model=SessionResponse)
     async def create_session(
         request: Request,
         body: SessionRequest,
         x_vercel_ip_country: str | None = Header(default=None),
         cf_ipcountry: str | None = Header(default=None),
+        x_proxy_secret: str | None = Header(default=None),
+        x_forwarded_for: str | None = Header(default=None),
     ) -> SessionResponse:
-        client_ip = request.client.host if request.client else "unknown"
+        if not verify_proxy_secret(x_proxy_secret, cfg.proxy_shared_secret):
+            raise HTTPException(status_code=403, detail="Invalid proxy secret")
+
+        client_ip = extract_client_ip(
+            request.client.host if request.client else None,
+            x_forwarded_for,
+        )
         ok = await verify_turnstile(
             body.turnstile_token,
             client_ip,
@@ -172,16 +210,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         async def event_stream():
             try:
-                async for delta in orchestrator.stream_text_turn(
+                async for event in orchestrator.stream_text_turn_events(
                     session_id=session_id,
                     user_text=body.message,
                     language=body.language,
                     client_country=client_country,
                     region_requires_sarvam=region_requires_sarvam,
                 ):
-                    yield f"data: {json.dumps({'delta': delta})}\n\n"
-                follow_ups = generate_follow_ups(body.message, body.language)
-                yield f"data: {json.dumps({'follow_ups': follow_ups})}\n\n"
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
                 yield "data: [DONE]\n\n"
             except Exception as exc:
                 yield f"data: {json.dumps({'error': str(exc)})}\n\n"

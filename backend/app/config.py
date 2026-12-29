@@ -42,6 +42,15 @@ class Settings(BaseModel):
     dev_skip_turnstile: bool = Field(
         default_factory=lambda: os.getenv("DEV_SKIP_TURNSTILE", "false").lower() == "true"
     )
+    # Optional shared secret between Vercel Next.js proxy route and Render POST /api/session
+    proxy_shared_secret: str = Field(
+        default_factory=lambda: os.getenv("PROXY_SHARED_SECRET", "")
+    )
+    app_env: str = Field(
+        default_factory=lambda: os.getenv(
+            "APP_ENV", os.getenv("ENVIRONMENT", "development")
+        ).lower()
+    )
 
     # Architecture C-1 Model & Routing Flags
     primary_llm: Literal["gemini", "sarvam"] = Field(
@@ -84,6 +93,10 @@ class Settings(BaseModel):
     stt_use_auto_lid: bool = Field(
         default_factory=lambda: os.getenv("STT_USE_AUTO_LID", "true").lower() == "true"
     )
+    # Keep false so off-topic/canned voice deflections never burn live Bulbul TTS credits
+    allow_live_tts_for_canned: bool = Field(
+        default_factory=lambda: os.getenv("ALLOW_LIVE_TTS_FOR_CANNED", "false").lower() == "true"
+    )
     voice_enabled: bool = Field(
         default_factory=lambda: os.getenv("VOICE_ENABLED", "true").lower() == "true"
     )
@@ -105,6 +118,39 @@ class Settings(BaseModel):
     llm_ttft_timeout_s: float = 8.0
     tts_chunk_timeout_s: float = 6.0
     stt_turn_timeout_s: float = 15.0
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production" or os.getenv("RENDER", "").lower() == "true"
+
+    def validate_production_safety(self) -> list[str]:
+        """Return warning messages; raise RuntimeError on unsafe production config."""
+        warnings: list[str] = []
+        if self.is_production:
+            if self.dev_skip_turnstile:
+                raise RuntimeError("Unsafe production config: DEV_SKIP_TURNSTILE cannot be true.")
+            secret = self.session_jwt_secret.strip()
+            if (
+                not secret
+                or "change-me" in secret.lower()
+                or "replace_with" in secret.lower()
+                or len(secret) < 24
+            ):
+                raise RuntimeError(
+                    "Unsafe production config: SESSION_JWT_SECRET must be at least 24 random chars."
+                )
+            origins = self.allowed_origins
+            if not origins or any(o == "*" for o in origins):
+                raise RuntimeError(
+                    "Unsafe production config: ALLOWED_ORIGINS must be explicit and never contain '*'."
+                )
+            if not self.sarvam_api_key:
+                warnings.append("SARVAM_API_KEY is unset in production.")
+            if not self.gemini_api_key:
+                warnings.append("GEMINI_API_KEY is unset in production.")
+            if not self.upstash_redis_rest_url:
+                warnings.append("UPSTASH_REDIS_REST_URL is unset; falling back to in-memory caps.")
+        return warnings
 
     @property
     def allowed_origins(self) -> list[str]:

@@ -30,6 +30,24 @@ def _b64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + padding)
 
 
+def verify_proxy_secret(provided: str | None, expected: str) -> bool:
+    """Constant-time check for X-Proxy-Secret when PROXY_SHARED_SECRET is configured."""
+    if not expected:
+        return True
+    if not provided:
+        return False
+    return hmac.compare_digest(provided.strip(), expected.strip())
+
+
+def extract_client_ip(remote_host: str | None, x_forwarded_for: str | None) -> str:
+    """Extract client IP behind Render using the right-most proxy-appended hop if present."""
+    if x_forwarded_for:
+        parts = [p.strip() for p in x_forwarded_for.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
+    return remote_host or "unknown"
+
+
 def verify_origin(origin: str | None, allowed_origins: list[str]) -> bool:
     """Validate HTTP/WebSocket Origin header against the allowlist."""
     if not origin:
