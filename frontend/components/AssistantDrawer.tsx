@@ -22,7 +22,14 @@ interface ChatMessage {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
-export function AssistantDrawer() {
+export interface AssistantDrawerProps {
+  /** Use Next.js proxy route (/api/assistant-session) in production to forward GeoIP + X-Proxy-Secret. */
+  sessionEndpoint?: string;
+}
+
+export function AssistantDrawer({
+  sessionEndpoint = process.env.NEXT_PUBLIC_SESSION_ENDPOINT ?? `${API_BASE}/api/session`,
+}: AssistantDrawerProps = {}) {
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState<"voice" | "text">("text");
   const [language, setLanguage] = useState<LanguageCode>("en-IN");
@@ -73,7 +80,7 @@ export function AssistantDrawer() {
 
   const ensureSession = useCallback(async (requestedMode: "voice" | "text") => {
     if (sessionToken) return sessionToken;
-    const resp = await fetch(`${API_BASE}/api/session`, {
+    const resp = await fetch(sessionEndpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: requestedMode }),
@@ -87,7 +94,20 @@ export function AssistantDrawer() {
       setEcoVoiceMode(true);
     }
     return data.token as string;
-  }, [sessionToken]);
+  }, [sessionToken, sessionEndpoint]);
+
+  // Clean up WebSocket and microphone tracks on unmount (React Strict Mode safe)
+  useEffect(() => {
+    return () => {
+      stopBrowserRecRef.current?.();
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      audioQueueRef.current?.flush();
+    };
+  }, []);
 
   const handleInterrupt = useCallback(() => {
     audioQueueRef.current?.flush();
@@ -200,6 +220,9 @@ export function AssistantDrawer() {
     if (!audioQueueRef.current) {
       audioQueueRef.current = new GaplessAudioQueue(setIsSpeaking);
     }
+    // Mobile Safari requires AudioContext creation/resume inside user click gesture
+    audioQueueRef.current.unlock();
+    void audioQueueRef.current.preloadFiller(language === "kn-IN" ? "kn" : "en", API_BASE);
 
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       const wsUrl = API_BASE.replace(/^http/, "ws") + `/ws/voice?token=${encodeURIComponent(token)}`;
@@ -227,6 +250,9 @@ export function AssistantDrawer() {
           if (Array.isArray(msg.follow_ups)) {
             setFollowUps(msg.follow_ups);
           }
+        } else if (msg.type === "canned_voice_fallback" && typeof msg.text === "string") {
+          // Zero-cost browser speech synthesis for canned deflections (no error banner)
+          speakWithBrowserTts(msg.text, language);
         }
       };
       ws.onclose = () => {

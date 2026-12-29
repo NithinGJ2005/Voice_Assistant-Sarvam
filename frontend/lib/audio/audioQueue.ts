@@ -9,11 +9,43 @@ export class GaplessAudioQueue {
   private ctx: AudioContext | null = null;
   private nextPlayTime = 0;
   private activeSources: Set<AudioBufferSourceNode> = new Set();
+  private fillerBuffers: Map<string, AudioBuffer> = new Map();
   private fillerTimer: ReturnType<typeof setTimeout> | null = null;
   private onPlaybackStateChange?: (playing: boolean) => void;
 
   constructor(onPlaybackStateChange?: (playing: boolean) => void) {
     this.onPlaybackStateChange = onPlaybackStateChange;
+  }
+
+  public unlock(): void {
+    this.ensureContext();
+  }
+
+  async preloadFiller(lang: "en" | "kn", apiBaseUrl: string): Promise<void> {
+    if (this.fillerBuffers.has(lang)) return;
+    try {
+      const resp = await fetch(`${apiBaseUrl.replace(/\/+$/, "")}/api/audio/canned/filler_${lang}.mp3`);
+      if (!resp.ok) return; // Gracefully skip if static clips aren't generated yet
+      const bytes = await resp.arrayBuffer();
+      const ctx = this.ensureContext();
+      const buffer = await ctx.decodeAudioData(bytes);
+      this.fillerBuffers.set(lang, buffer);
+    } catch {
+      // Zero console spam on optional filler preload failure
+    }
+  }
+
+  playCachedFiller(lang: "en" | "kn"): void {
+    const buffer = this.fillerBuffers.get(lang);
+    if (!buffer || !this.ctx || this.activeSources.size > 0) return;
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.ctx.destination);
+    this.activeSources.add(source);
+    source.onended = () => {
+      this.activeSources.delete(source);
+    };
+    source.start();
   }
 
   private ensureContext(): AudioContext {

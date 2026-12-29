@@ -17,8 +17,9 @@ Requires Tailwind CSS (already standard in Next.js App Router projects) and Reac
 NEXT_PUBLIC_API_BASE_URL=https://voice-assistant-sarvam-api.onrender.com
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=your_cloudflare_turnstile_site_key
 
-# Server-only (used by app/api/assistant-session/route.ts)
+# Server-only (used by app/api/assistant-session/route.ts; NEVER prefix with NEXT_PUBLIC_)
 BACKEND_INTERNAL_URL=https://voice-assistant-sarvam-api.onrender.com
+PROXY_SHARED_SECRET=same_random_secret_as_render_env
 ```
 
 ## 3. Add Server-Side GeoIP Proxy (`src/app/api/assistant-session/route.ts`)
@@ -41,6 +42,9 @@ export async function POST(req: NextRequest) {
     headers: {
       "Content-Type": "application/json",
       ...(country ? { "x-vercel-ip-country": country } : {}),
+      ...(process.env.PROXY_SHARED_SECRET
+        ? { "X-Proxy-Secret": process.env.PROXY_SHARED_SECRET }
+        : {}),
     },
     body: JSON.stringify(body),
   });
@@ -59,7 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         {children}
-        <AssistantDrawer />
+        <AssistantDrawer sessionEndpoint="/api/assistant-session" />
       </body>
     </html>
   );
