@@ -190,3 +190,68 @@ def test_configurable_unit_rates_meter_spend() -> None:
         assert await store.is_voice_allowed() is False
 
     asyncio.run(_run())
+
+
+def test_proxy_shared_secret_enforcement() -> None:
+    cfg = Settings(
+        session_jwt_secret="a-strong-test-secret-over-24-chars",
+        dev_skip_turnstile=True,
+        proxy_shared_secret="shared-proxy-secret-xyz",
+    )
+    client = TestClient(create_app(cfg))
+    assert client.post("/api/session", json={"mode": "text"}).status_code == 403
+    assert (
+        client.post(
+            "/api/session",
+            json={"mode": "text"},
+            headers={"X-Proxy-Secret": "wrong"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/session",
+            json={"mode": "text"},
+            headers={"X-Proxy-Secret": "shared-proxy-secret-xyz"},
+        ).status_code
+        == 200
+    )
+
+
+def test_production_fail_closed_validation() -> None:
+    import pytest
+
+    unsafe_turnstile = Settings(
+        app_env="production",
+        dev_skip_turnstile=True,
+        session_jwt_secret="a-very-strong-random-secret-key-123456",
+        allowed_origins_raw="https://nithingj.vercel.app",
+    )
+    with pytest.raises(RuntimeError, match="DEV_SKIP_TURNSTILE"):
+        unsafe_turnstile.validate_production_safety()
+
+    weak_secret = Settings(
+        app_env="production",
+        dev_skip_turnstile=False,
+        session_jwt_secret="short",
+        allowed_origins_raw="https://nithingj.vercel.app",
+    )
+    with pytest.raises(RuntimeError, match="SESSION_JWT_SECRET"):
+        weak_secret.validate_production_safety()
+
+    wildcard_cors = Settings(
+        app_env="production",
+        dev_skip_turnstile=False,
+        session_jwt_secret="a-very-strong-random-secret-key-123456",
+        allowed_origins_raw="*",
+    )
+    with pytest.raises(RuntimeError, match="ALLOWED_ORIGINS"):
+        wildcard_cors.validate_production_safety()
+
+
+def test_canned_audio_route_blocks_traversal() -> None:
+    client = TestClient(create_app(Settings(dev_skip_turnstile=True)))
+    assert client.get("/api/audio/canned/../../.env").status_code == 404
+    assert client.get("/api/audio/canned/not_allowed.mp3").status_code == 404
+    # Allowlisted filename returns 404 cleanly when static MP3 hasn't been generated yet
+    assert client.get("/api/audio/canned/filler_en.mp3").status_code == 404
