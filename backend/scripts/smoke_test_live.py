@@ -19,7 +19,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import get_settings
-from app.providers.llm_router import GeminiProvider, SarvamLLMProvider
+from app.core.orchestrator import ConversationOrchestrator
+from app.core.security import SpendAndRateStore
+from app.providers.llm_router import GeminiProvider, LLMRouter, SarvamLLMProvider
 from app.providers.stt_sarvam import SarvamSTTClient, pcm16_to_wav_bytes
 from app.providers.tts_sarvam import SarvamTTSClient
 
@@ -27,6 +29,27 @@ from app.providers.tts_sarvam import SarvamTTSClient
 async def main() -> int:
     cfg = get_settings()
     print("=== Architecture C-1 Live Smoke Test ===")
+
+    # 0. Verify deterministic zero-cost topic router skips LLM
+    store = SpendAndRateStore(cfg)
+    orch = ConversationOrchestrator(cfg, store, LLMRouter(cfg), SarvamTTSClient(cfg))
+    events = [ev async for ev in orch.stream_text_turn_events("smoke-offtopic", "What is the capital city of Karnataka?")]
+    assert events and events[0].get("llm_skipped") is True
+    print("[OK] Topic router deflected off-topic query (llm_skipped=True, Rs 0.00)")
+
+    # 0b. Optional Upstash Redis PING
+    if cfg.upstash_redis_rest_url and cfg.upstash_redis_rest_token:
+        import httpx
+
+        r = httpx.post(
+            cfg.upstash_redis_rest_url.rstrip("/"),
+            headers={"Authorization": f"Bearer {cfg.upstash_redis_rest_token}"},
+            json=["PING"],
+            timeout=4.0,
+        )
+        print(f"[OK] Upstash Redis PING: HTTP {r.status_code} -> {r.json().get('result')}")
+    else:
+        print("[SKIP] UPSTASH_REDIS_REST_* not set")
 
     if cfg.gemini_api_key:
         t0 = time.monotonic()
